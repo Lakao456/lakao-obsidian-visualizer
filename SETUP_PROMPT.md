@@ -3,9 +3,9 @@
 Paste everything in the box below into Claude Code (or any Claude session that can run commands and read files on your machine). You need git and Python 3.8+ installed; Claude will check.
 
 ```
-Set up the Localhost Obsidian Visualizer for my notes vault.
+Set up the Lakao Obsidian Visualizer for my notes vault.
 
-Repository: https://github.com/Lakao456/localhost-obsidian-visualizer
+Repository: https://github.com/Lakao456/lakao-obsidian-visualizer
 
 1. If it is not on this machine yet, clone it (ask me where if there is no obvious
    place for code). If it is already cloned, use that copy.

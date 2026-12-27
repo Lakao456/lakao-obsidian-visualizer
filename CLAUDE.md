@@ -1,6 +1,6 @@
 # Notes for Claude sessions working in this repository
 
-This is the Localhost Obsidian Visualizer: a local, read-only viewer for a folder of Markdown notes. You are most likely here for one of three jobs.
+This is the Lakao Obsidian Visualizer: a local, read-only viewer for a folder of Markdown notes. You are most likely here for one of three jobs.
 
 | The person asks for | Do this |
 |---|---|

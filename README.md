@@ -1,6 +1,4 @@
-# Localhost Obsidian Visualizer
-
-*(working name)*
+# Lakao Obsidian Visualizer
 
 A search-first map of your Markdown notes that runs on your own machine. Point it at an Obsidian vault, or any folder of `.md` files, and it shows how the notes connect, lets you search all of them at once, and lets you read them, in the browser at `http://127.0.0.1:8765`.
 
@@ -28,8 +26,8 @@ The package is meant to be set up by your own Claude session, around your own va
 You need Python 3.8 or newer (already on macOS; on Windows install it from python.org) and git.
 
 ```
-git clone https://github.com/Lakao456/localhost-obsidian-visualizer.git
-cd localhost-obsidian-visualizer
+git clone https://github.com/Lakao456/lakao-obsidian-visualizer.git
+cd lakao-obsidian-visualizer
 python3 tools/serve.py --open                      # after the next step
 ```
 
@@ -70,3 +68,7 @@ The core (the page, the indexer, the local server) is plain Python and a browser
 ## Contributing
 
 Work happens on `dev`; `main` only receives tested releases. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
