@@ -84,7 +84,8 @@ def load_config(path=None, vault=None):
     if not cfg["vault"]:
         raise SystemExit("No vault set. Copy config.example.json to config.json and set \"vault\", "
                          "or run with --vault /path/to/vault.")
-    cfg["vault"] = os.path.abspath(os.path.expanduser(cfg["vault"]))
+    # A relative vault path is relative to the config file, not to wherever the command was started.
+    cfg["vault"] = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(path)), os.path.expanduser(cfg["vault"])))
     if not os.path.isdir(cfg["vault"]):
         raise SystemExit("Vault folder not found: " + cfg["vault"])
     cfg["data_dir"] = os.path.abspath(os.path.expanduser(cfg["data_dir"])) if cfg["data_dir"] else os.path.join(ROOT, "data")
