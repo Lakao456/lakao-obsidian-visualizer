@@ -18,6 +18,7 @@ import datetime as dt
 import json
 import mimetypes
 import os
+import secrets
 import subprocess
 import sys
 import threading
@@ -41,6 +42,27 @@ LOCK = threading.Lock()
 ARGS = None
 CFG = {}
 SERVER = None
+TOKEN = ""
+
+
+def session_token():
+    """A random secret kept next to the index. The page gets it as a cookie that browsers only send
+    back from this page itself, so a script on another website cannot fetch the notes index."""
+    os.makedirs(CFG["data_dir"], exist_ok=True)
+    path = os.path.join(CFG["data_dir"], ".session")
+    try:
+        tok = open(path, encoding="utf-8").read().strip()
+    except OSError:
+        tok = ""
+    if len(tok) < 20:
+        tok = secrets.token_urlsafe(24)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(tok)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return tok
 
 
 def load():
@@ -108,18 +130,30 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")
 
-    def send(self, code, body, ctype="application/json"):
+    def own_page(self):
+        """True only for requests made by the visualizer page itself: the browser says the request is not
+        cross-site, and it carries the session cookie (SameSite=Strict, so other sites' requests never do)."""
+        if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+            return False
+        cookies = [c.strip() for c in (self.headers.get("Cookie") or "").split(";")]
+        return any(secrets.compare_digest(c, "lov=" + TOKEN) for c in cookies)
+
+    def send(self, code, body, ctype="application/json", cookie=False):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if cookie:
+            self.send_header("Set-Cookie", "lov=%s; Path=/; HttpOnly; SameSite=Strict" % TOKEN)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def file(self, base, rel):
+    def file(self, base, rel, cookie=False):
         full = os.path.realpath(os.path.join(base, rel))
         if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
             return self.send(404, b"not found", "text/plain")
@@ -129,12 +163,15 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype == "application/json":
             ctype += "; charset=utf-8"
         with open(full, "rb") as fh:
-            self.send(200, fh.read(), ctype)
+            self.send(200, fh.read(), ctype, cookie)
 
     def do_GET(self):
         if not self.local():
             return self.send(403, b"local use only", "text/plain")
         path = self.path.split("?")[0].lstrip("/")
+        # Anything that holds or describes the notes is only for the page itself, never for another site's script.
+        if (path.startswith("api/") or path.startswith("custom/") or path in ("data.js", "text.js")) and not self.own_page():
+            return self.send(403, b"only the visualizer page may read this", "text/plain")
         if path == "api/status":
             return self.send(200, dict(STATE, version=update.local_version(), channel=CFG.get("channel", "release"),
                                        sync_minutes=CFG.get("sync_minutes") or 0))
@@ -142,13 +179,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.file(CFG["data_dir"], path)
         if path.startswith("custom/"):
             return self.file(CUSTOM, path[7:])
-        return self.file(WEB, path or "index.html")
+        path = path or "index.html"
+        return self.file(WEB, path, cookie=path == "index.html")
 
     do_HEAD = do_GET
 
     def do_POST(self):
         # The X-LOV header cannot be sent by another site's page without a permission this server never gives.
-        if not self.local() or self.headers.get("X-LOV") != "1":
+        if not self.local() or self.headers.get("X-LOV") != "1" or not self.own_page():
             return self.send(403, {"ok": False, "msg": "local use only"})
         path = self.path.split("?")[0].lstrip("/")
         if path == "api/refresh":
@@ -163,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global ARGS, SERVER
+    global ARGS, SERVER, TOKEN
     ap = argparse.ArgumentParser(description="Serve the visualizer on this machine.")
     ap.add_argument("--config", help="config file (default: config.json in the repo root)")
     ap.add_argument("--port", type=int, help="port (default: from the config, 8765)")
@@ -171,6 +209,7 @@ def main():
     ARGS = ap.parse_args()
     load()
     port = ARGS.port or int(CFG.get("port") or 8765)
+    TOKEN = session_token()
 
     deadline = time.time() + (12 if os.environ.get("LOV_WAIT_FOR_PORT") else 0)
     while True:
@@ -184,11 +223,11 @@ def main():
             time.sleep(0.5)
 
     url = "http://127.0.0.1:%d/" % port
-    print("Reading the vault: " + CFG["vault"])
+    print("Reading the vault: " + CFG["vault"], flush=True)
     r = sync()
-    print(("Indexed. " if r["ok"] else "Indexing FAILED: ") + r["msg"])
+    print(("Indexed. " if r["ok"] else "Indexing FAILED: ") + r["msg"], flush=True)
     threading.Thread(target=background, daemon=True).start()
-    print("Visualizer running at " + url + "  (Ctrl+C to stop)")
+    print("Visualizer running at " + url + "  (Ctrl+C to stop)", flush=True)
     if ARGS.open:
         webbrowser.open(url)
     try:

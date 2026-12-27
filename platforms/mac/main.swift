@@ -163,12 +163,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         if url.scheme == "sbg" || url.scheme == "about" { return decisionHandler(.allow) }
-        NSWorkspace.shared.open(url)
+        openOutside(url)
         decisionHandler(.cancel)
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        if let url = action.request.url { openOutside(url) }
         return nil
+    }
+    // Links come from note text, so only web and Obsidian links are opened. A file link is shown in Finder,
+    // never launched, and every other kind of link is ignored.
+    func openOutside(_ url: URL) {
+        switch (url.scheme ?? "").lowercased() {
+        case "http", "https", "obsidian": NSWorkspace.shared.open(url)
+        case "file": if fm.fileExists(atPath: url.path) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        default: break
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if lastSync != nil { web.evaluateJavaScript("window.__sbgLast = '\(lastText)'; var e = document.getElementById('synclbl'); if (e && !document.getElementById('sync').classList.contains('busy')) e.textContent = 'Synced \(lastText)';", completionHandler: nil) }

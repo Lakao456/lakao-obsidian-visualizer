@@ -105,10 +105,16 @@ def free_port():
     return port
 
 
-def get(url, post=False, headers=None):
-    req = urllib.request.Request(url, data=b"" if post else None, headers=headers or {})
+COOKIE = {}
+
+
+def get(url, post=False, headers=None, cookie=True):
+    """Like the page's own requests: carries the session cookie unless cookie=False (another site's script)."""
+    req = urllib.request.Request(url, data=b"" if post else None, headers=dict(COOKIE if cookie else {}, **(headers or {})))
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
+            if r.headers.get("Set-Cookie"):
+                COOKIE["Cookie"] = r.headers["Set-Cookie"].split(";")[0]
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -121,17 +127,21 @@ def test_server(tmp):
                              "--port", str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
     try:
-        status = None
+        status = page = None
         for _ in range(60):
             try:
+                code, page = get(base + "/")           # the page comes first: it hands out the session cookie
                 status = json.loads(get(base + "/api/status")[1])
                 break
             except (urllib.error.URLError, OSError, ValueError):
                 time.sleep(0.25)
         check("server starts and reports status", status is not None and status["sync_ok"] and status["notes"] == 19, status)
         check("status carries the version", status["version"] == open(os.path.join(ROOT, "VERSION")).read().strip())
-        code, page = get(base + "/")
         check("serves the page", code == 200 and b'id="sync"' in page)
+        check("another site's script cannot read the index", get(base + "/data.js", cookie=False)[0] == 403
+              and get(base + "/text.js", cookie=False)[0] == 403 and get(base + "/api/status", cookie=False)[0] == 403
+              and get(base + "/data.js", headers={"Sec-Fetch-Site": "cross-site"})[0] == 403)
+        check("refresh refused without the session cookie", get(base + "/api/refresh", post=True, headers={"X-LOV": "1"}, cookie=False)[0] == 403)
         check("serves the index", get(base + "/data.js")[1].startswith(b"window.VAULT=") and get(base + "/text.js")[0] == 200)
         check("serves vendored three.js", get(base + "/vendor/three/build/three.module.js")[0] == 200)
         check("refresh needs the local header", get(base + "/api/refresh", post=True)[0] == 403)

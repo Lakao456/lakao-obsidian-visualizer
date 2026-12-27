@@ -46,7 +46,7 @@ Use the inspection from the automatic path to fill in whatever they did not expr
 1. Write `config.json` in the repository root. `docs/CONFIG.md` lists every setting; only include the ones that differ from the defaults.
 2. Start it: `python3 tools/serve.py --open` (run it in the background so the conversation can continue). It prints the address, normally `http://127.0.0.1:8765/`.
 3. Check your work before reporting:
-   - `curl -s http://127.0.0.1:8765/api/status` shows `"sync_ok": true` and a note count close to what the inspection found.
+   - `data/last_sync.log` starts with a time and `ok`, and its note count is close to what the inspection found. (The server answers only its own page, so `curl` against `/api/` or `/data.js` gets a 403; that is intended.)
    - If you can open or screenshot the page, do, and confirm the groups look sensible. If a single group swallowed most notes, adjust `groups` and press Refresh; the settings are re-read on every sync.
 4. If they asked for start at login, run `python3 tools/autostart.py install`. On macOS, tell them the system may ask once to let Python read the folder the vault is in.
 
