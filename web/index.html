@@ -1,0 +1,1520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vault Visualizer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#06070c; --panel:rgba(13,15,24,.84); --line:rgba(255,255,255,.08);
+    --text:#d9deea; --dim:#8088a0; --faint:#555c72; --accent:#ffcf5c;
+    --font:"Inter","SF Pro Text",-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+    --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+    --leftw:340px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 var(--font);overflow:hidden;-webkit-font-smoothing:antialiased}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+  canvas#c.pick{cursor:pointer}
+  #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+  .lb{position:absolute;left:0;top:0;white-space:nowrap;font-size:11px;color:#c9d0e2;text-shadow:0 0 6px #000,0 0 2px #000;will-change:transform,opacity;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+  .lb.hot{color:#fff;font-weight:600;font-size:12px}
+  .lb.x{color:var(--accent)}
+  .lb .sub{font-weight:400;font-size:11px;color:var(--dim);margin-left:8px}
+  .lb b,.num{display:inline-block;min-width:15px;height:15px;line-height:15px;text-align:center;border-radius:4px;background:var(--accent);color:#111;font:700 10px/15px var(--mono);margin-right:5px;text-shadow:none;flex:none}
+  .lb.month{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+  .lb.fold{font:600 10px/1.2 var(--font);color:#aab3c8;pointer-events:auto;cursor:pointer;text-shadow:0 0 4px #000}
+  .lb.fold:hover{color:#fff}
+  .lb.fold i{font-style:normal;font-weight:400;color:var(--faint);margin-left:5px}
+  #sync{display:flex;gap:6px;align-items:center;padding:5px 10px;border-radius:6px;color:var(--dim);font-size:12px;white-space:nowrap}
+  #sync:hover{color:#fff;background:rgba(255,255,255,.08)}
+  #sync.new{color:var(--accent)}
+  #sync.busy #syncico{animation:sbgspin 1s linear infinite}
+  #syncico{display:inline-block;font-size:14px;line-height:1}
+  @keyframes sbgspin{to{transform:rotate(360deg)}}
+  .lb.lane{font:600 11px/1 var(--font);color:var(--dim)}
+
+  .panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+  h1{font:600 13px/1 var(--font);letter-spacing:.02em;margin:0}
+  .eyebrow{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:14px 0 7px}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  mark{background:rgba(255,207,92,.28);color:#fff;border-radius:2px;padding:0 1px}
+  .tabs{display:flex;gap:2px;background:rgba(255,255,255,.04);border-radius:7px;padding:2px}
+  .tabs button{padding:5px 11px;border-radius:5px;color:var(--dim);font-weight:500;white-space:nowrap}
+  .tabs button:hover{color:var(--text)}
+  .tabs button.on{background:rgba(255,255,255,.1);color:#fff}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+  .ring{background:none!important;border:1.5px solid currentColor}
+
+  #top{top:14px;left:14px;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 14px}
+
+  /* ---- left: search first, explore when idle ---- */
+  #left{top:66px;left:14px;bottom:76px;width:var(--leftw);display:flex;flex-direction:column;overflow:hidden}
+  #sbox{display:flex;align-items:center;border-bottom:1px solid var(--line);flex:none}
+  #q{flex:1;background:none;border:0;outline:0;color:#fff;font:14px var(--font);padding:12px 14px;min-width:0}
+  #q::placeholder{color:var(--faint)}
+  #qx{padding:0 12px;color:var(--dim);font-size:16px;display:none}
+  #smeta{display:none;padding:8px 10px 8px;border-bottom:1px solid var(--line);flex:none}
+  #scount{display:block;font:11px var(--mono);color:var(--dim);margin:0 4px 7px}
+  #smeta .tabs button{padding:4px 0;font-size:12px;flex:1}
+  #results{overflow:auto;flex:1;display:none;scrollbar-width:thin;scrollbar-color:#2a3044 transparent}
+  .res{display:block;width:100%;text-align:left;padding:9px 14px 10px;border-bottom:1px solid var(--line)}
+  .res:hover{background:rgba(255,255,255,.04)}
+  .res.sel{background:rgba(255,207,92,.09);box-shadow:inset 2px 0 0 var(--accent)}
+  .res .t{display:flex;align-items:baseline;color:#fff;font-weight:500;line-height:1.3}
+  .res .t span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .res .m{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);margin:3px 0 2px;white-space:nowrap;overflow:hidden}
+  .res .s{font-size:12px;color:#aab2c6;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+  .dayh{position:sticky;top:0;background:#0f1220;padding:6px 14px;font:600 11px var(--mono);color:var(--accent);border-bottom:1px solid var(--line);z-index:1}
+  .dayh small,.tl h4 small{color:var(--faint);font-weight:400;margin-left:6px}
+  .empty{padding:18px 14px;color:var(--dim)}
+  #explore{overflow:auto;padding:4px 14px 14px;scrollbar-width:none}
+  #explore.compact{flex:none;max-height:34%;border-top:1px solid var(--line)}
+  #explore.compact .idle{display:none}
+  #pills{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 2px 8px}
+  #pills button{padding:2px 8px;border-radius:20px;background:rgba(255,207,92,.13);border:1px solid rgba(255,207,92,.35);color:#ffe3a1;font-size:11.5px}
+  #pills button:hover{background:rgba(255,207,92,.25)}
+  #pills sup{margin-left:5px;opacity:.6;font-size:11px;vertical-align:baseline}
+  #pills em{font:normal 10px var(--mono);color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
+  #explore::-webkit-scrollbar{display:none}
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px}
+  .stat{text-align:left;display:block}
+  .stat b{display:block;font:600 16px/1.1 var(--mono);color:#fff;font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--dim)}
+  button.stat:hover span,button.stat.on span{color:var(--accent)}
+  .legend button{display:flex;align-items:center;gap:8px;width:100%;padding:3px 4px;margin:0 -4px;border-radius:5px;text-align:left}
+  .legend button:hover{background:rgba(255,255,255,.05)}
+  .legend button.on{background:rgba(255,255,255,.1)}
+  .legend span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .legend em{font:normal 11px var(--mono);color:var(--faint)}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chips button{padding:2px 7px;border:1px solid var(--line);border-radius:20px;font-size:11px;color:var(--dim)}
+  .chips button:hover{color:#fff;border-color:rgba(255,255,255,.25)}
+  .chips button.on{color:#111;background:var(--accent);border-color:var(--accent)}
+  .chips sup{font:9px var(--mono);margin-left:3px;opacity:.7}
+  .tip{font-size:11px;color:var(--faint);line-height:1.5;margin-top:6px}
+  .tip code{font:11px var(--mono);color:var(--dim)}
+  .tip b{color:var(--dim);font-weight:600}
+
+  /* ---- right: the note ---- */
+  #note{top:14px;right:14px;bottom:76px;width:380px;display:none;flex-direction:column;overflow:hidden;transition:width .25s ease}
+  #note.show{display:flex}
+  #note.wide{width:min(700px,48vw)}
+  .nh{display:flex;align-items:flex-start;gap:6px;padding:12px 12px 8px 10px;flex:none}
+  .nh .nav{width:22px;height:22px;border-radius:5px;color:var(--dim);font-size:15px;line-height:1;flex:none}
+  .nh .nav:hover:not(:disabled){background:rgba(255,255,255,.08);color:#fff}
+  .nh .nav:disabled{opacity:.25;cursor:default}
+  .nh .tt{flex:1;min-width:0}
+  .nh h2{font:600 15px/1.3 var(--font);margin:1px 0 3px;color:#fff;overflow-wrap:anywhere}
+  .path{font:11px/1.4 var(--mono);color:var(--faint);word-break:break-word}
+  .pills{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:0 14px 10px;font-size:12px;color:var(--dim);flex:none}
+  .pill{display:inline-flex;align-items:center;gap:6px;color:var(--text)}
+  .pills a{color:var(--accent);text-decoration:none;font-weight:500}
+  .pills a:hover{text-decoration:underline}
+  .ghostnote{margin:0 14px 10px;padding:7px 10px;border:1px dashed rgba(255,255,255,.2);border-radius:7px;font-size:12px;color:var(--dim);flex:none}
+  #ntabs{margin:0 12px 0;flex:none;align-self:flex-start}
+  #nbody{flex:1;overflow:auto;padding:12px 16px 20px;scrollbar-width:thin;scrollbar-color:#2a3044 transparent}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 4px}
+  .kv dt{color:var(--dim)} .kv dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+  .go{color:var(--accent);text-align:left}
+  .go:hover{text-decoration:underline}
+  .nbrs button{display:flex;align-items:center;width:100%;text-align:left;padding:3px 0;color:var(--text)}
+  .nbrs .num.off{background:none;color:var(--faint);font-weight:400}
+  .nbrs button span.n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nbrs button:hover span.n{color:var(--accent)}
+  .nbrs em{font:normal 11px var(--mono);color:var(--faint);flex:none;margin-left:8px}
+  .nbrs i{font-style:normal;color:var(--faint);width:18px;flex:none;font-size:11px}
+
+  /* reader */
+  .md{font-size:14px;line-height:1.62;color:#cdd3e1;max-width:66ch}
+  .md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:#fff;line-height:1.3;margin:1.5em 0 .45em;font-weight:600}
+  .md h1{font-size:20px}.md h2{font-size:17px;padding-top:.5em;border-top:1px solid var(--line)}.md h3{font-size:15px}.md h4,.md h5,.md h6{font-size:14px;color:var(--text)}
+  .md > :first-child{margin-top:0;border-top:0;padding-top:0}
+  .md p{margin:.6em 0}
+  .md .li{display:flex;gap:8px;margin:.2em 0}
+  .md .bu{color:var(--faint);flex:none;min-width:12px;font-variant-numeric:tabular-nums}
+  .md code{font:12px var(--mono);background:rgba(255,255,255,.07);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+  .md pre{font:12px/1.5 var(--mono);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:7px;padding:10px 12px;overflow:auto;white-space:pre}
+  .md blockquote{margin:.6em 0;padding:2px 0 2px 12px;border-left:2px solid rgba(255,255,255,.18);color:var(--dim)}
+  .md hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
+  .md a{color:#7ab8ff;overflow-wrap:anywhere}
+  .md .wl{color:var(--accent);text-align:left;display:inline}
+  .md .wl:hover{text-decoration:underline}
+  .md .dead{color:var(--faint)}
+  .md .tw{overflow:auto;margin:.7em 0}
+  .md table{border-collapse:collapse;font-size:12.5px;line-height:1.45;width:100%}
+  .md th,.md td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;min-width:56px;word-break:break-word}
+  .md th{color:#fff;background:rgba(255,255,255,.04)}
+  .md .flash{animation:flash 1.8s ease-out}
+  @keyframes flash{0%{background:rgba(255,207,92,.35)}100%{background:transparent}}
+
+  /* timeline lists */
+  .tl{position:relative;margin-left:5px;padding-left:16px;border-left:1px solid rgba(255,255,255,.12)}
+  .tl h4{font:600 11px var(--mono);color:var(--accent);margin:16px 0 6px -16px;padding-left:16px;position:relative}
+  .tl h4:first-child{margin-top:0}
+  .tl h4::before{content:"";position:absolute;left:-4px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+  .ev{display:block;width:100%;text-align:left;padding:5px 8px;margin:0 0 3px -8px;border-radius:6px}
+  .ev:hover{background:rgba(255,255,255,.05)}
+  .ev .k{font:600 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin-right:6px}
+  .ev .src{font-size:12px;color:var(--dim)}
+  .ev .tx{display:block;color:#cdd3e1;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+
+  /* outline map */
+  #omap{overflow:auto}
+  #omap svg{display:block}
+  #omap text{font:12px var(--font);fill:#c9d0e2}
+  #omap text.root{font-weight:600;fill:#fff;font-size:13px}
+  #omap text.dim{fill:var(--faint);font:10px var(--mono)}
+  #omap g.nd{cursor:pointer}
+  #omap g.nd:hover text:not(.dim){fill:var(--accent)}
+  #omap path{fill:none;stroke:rgba(255,255,255,.13);stroke-width:1}
+
+  #time{left:14px;right:14px;bottom:14px;display:flex;align-items:center;gap:14px;padding:9px 14px}
+  #play{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.1);flex:none;font-size:11px}
+  #play:hover{background:var(--accent);color:#111}
+  #date{font:600 12px var(--mono);width:92px;flex:none;font-variant-numeric:tabular-nums}
+  #count{font:11px var(--mono);color:var(--dim);width:170px;flex:none;text-align:right;font-variant-numeric:tabular-nums}
+  #slider{flex:1;appearance:none;-webkit-appearance:none;height:3px;border-radius:2px;background:rgba(255,255,255,.14);outline:0;min-width:60px}
+  #slider::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--accent);cursor:pointer;box-shadow:0 0 10px rgba(255,207,92,.6)}
+  label.chk{display:flex;align-items:center;gap:6px;color:var(--dim);flex:none;cursor:pointer;font-size:12px;white-space:nowrap}
+  label.chk input{accent-color:var(--accent);margin:0}
+  #hint{position:fixed;left:calc(var(--leftw) + 30px);bottom:66px;color:var(--faint);font-size:11px;pointer-events:none;white-space:nowrap}
+  #hint kbd{font:10px var(--mono);border:1px solid rgba(255,255,255,.16);border-radius:3px;padding:0 4px;color:var(--dim);margin:0 1px}
+  #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:40px;color:var(--dim)}
+  #err.show{display:grid}
+  #upd{padding:5px 10px;border-radius:6px;font-size:12px;white-space:nowrap;color:#111;background:var(--accent);font-weight:600}
+  #upd[hidden],#draft[hidden],#updbox[hidden]{display:none}
+  #ver{font:10px var(--mono);color:var(--faint);white-space:nowrap;padding-right:6px}
+  #draft{right:14px;bottom:14px;max-width:330px;padding:10px 30px 10px 12px;font-size:12px;color:var(--dim)}
+  #draft b{color:var(--accent)}
+  #draftx{position:absolute;right:6px;top:4px;color:var(--dim);font-size:16px}
+  #updbox{top:64px;left:14px;width:380px;padding:14px;font-size:12px;z-index:30}
+  #updtxt{white-space:pre-wrap;max-height:260px;overflow:auto;color:var(--text)}
+  #updbox .row{display:flex;gap:8px;margin-top:12px}
+  #updbox .row button{padding:6px 12px;border-radius:6px;background:rgba(255,255,255,.08);color:var(--text)}
+  #updbox .row button#updgo{background:var(--accent);color:#111;font-weight:600}
+</style>
+<script src="data.js"></script>
+<script type="importmap">
+{"imports":{
+  "three":"./vendor/three/build/three.module.js",
+  "three/addons/":"./vendor/three/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+
+<div id="top" class="panel">
+  <h1 id="vname">Vault</h1>
+  <div class="tabs" id="layouts">
+    <button data-l="map" class="on" title="Flat map: notes pulled together by their links">Map</button>
+    <button data-l="folders" title="Folders: notes inside the boxes of their directories and sub-directories">Folders</button>
+    <button data-l="timeline" title="Flat timeline: notes by the day they were created, one lane per group">Timeline</button>
+    <button data-l="galaxy" title="The link map in 3D">Galaxy 3D</button>
+    <button data-l="helix" title="Time as a 3D spiral, one turn per month">Helix 3D</button>
+  </div>
+  <button id="sync" title="Read the vault again now"><span id="syncico">↻</span><span id="synclbl">Refresh</span></button>
+  <button id="upd" hidden title="A newer version is available"></button>
+  <span id="ver"></span>
+</div>
+
+<div id="left" class="panel">
+  <div id="sbox"><input id="q" type="text" placeholder="Search every note…   press /" autocomplete="off" spellcheck="false"><button id="qx" title="Clear search">×</button></div>
+  <div id="smeta"><div id="pills"></div><span id="scount"></span>
+    <div class="tabs" id="sorts">
+      <button data-s="rel" class="on" title="Notes that match your words best">Relevant</button>
+      <button data-s="new" title="Most recently updated notes first">Latest</button>
+      <button data-s="link" title="Notes with the most links to and from other notes first">Most linked</button>
+      <button data-s="time" title="Every matching line in every note, by date">Lines by date</button>
+    </div>
+  </div>
+  <div id="results"></div>
+  <div id="explore">
+    <div class="idle"><div class="eyebrow">Vault</div>
+    <div class="stats" id="stats"></div></div>
+    <div class="eyebrow">Colour and filter by</div>
+    <div class="tabs" id="modes" style="display:inline-flex">
+      <button data-m="brand" class="on" id="mgroup">Group</button>
+      <button data-m="type">Type</button>
+      <button data-m="status">Status</button>
+    </div>
+    <div class="legend" id="legend" style="margin-top:8px"></div>
+    <div class="eyebrow">Recurring title words</div>
+    <div class="chips" id="words"></div>
+    <div class="idle"><div class="eyebrow">Building a search</div>
+    <div class="tip">Click a group, type, status or word above and it becomes a condition in the search box. Keep clicking or typing to add more: different fields combine with <b>and</b>, two values of one field with <b>or</b>. <code>"exact phrase"</code> · <code>-word</code> to exclude · <code>group:work</code> · <code>type:project</code> · <code>status:active</code> · <code>tag:idea</code> · <code>folder:"projects/site"</code> · <code>is:outside</code>. <b>Lines by date</b> lists every matching line as a timeline.</div></div>
+  </div>
+</div>
+
+<div id="note" class="panel">
+  <div class="nh">
+    <button class="nav" id="nb" title="Back (Backspace)">‹</button>
+    <button class="nav" id="nf" title="Forward">›</button>
+    <div class="tt"><h2 id="ntitle"></h2><div class="path" id="npath"></div></div>
+    <button class="nav" id="nx" title="Close (Esc)">×</button>
+  </div>
+  <div class="pills" id="npills"></div>
+  <div id="nghost"></div>
+  <div class="tabs" id="ntabs">
+    <button data-t="links" class="on">Links</button>
+    <button data-t="text">Text</button>
+    <button data-t="outline">Outline map</button>
+    <button data-t="timeline">Timeline</button>
+  </div>
+  <div id="nbody"></div>
+</div>
+
+<div id="time" class="panel">
+  <button id="play" title="Replay how the vault grew">▶</button>
+  <span id="date"></span>
+  <input id="slider" type="range" step="1">
+  <span id="count"></span>
+  <label class="chk"><input id="daily" type="checkbox" checked>Daily notes</label>
+  <label class="chk" title="Markdown files that live outside the vault"><input id="ghosts" type="checkbox" checked>Outside files</label>
+  <label class="chk"><input id="spin" type="checkbox">Rotate 3D</label>
+</div>
+<div id="hint"></div>
+<div id="err"></div>
+<div id="draft" class="panel" hidden><b>Early first draft.</b> <span id="drafttxt"></span> Expect rough edges; more tools are on the way.<button id="draftx" title="Dismiss">×</button></div>
+<div id="updbox" class="panel" hidden><div id="updtxt"></div><div class="row"><button id="updgo">Update now</button><button id="updno">Later</button></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const V = window.VAULT;
+const $ = id => document.getElementById(id);
+if (!V) {
+  $('err').textContent = 'No index found yet. Run  python3 tools/build_index.py  (or ask your Claude session to set the visualizer up), then reload.';
+  $('err').classList.add('show');
+  throw new Error('data.js missing');
+}
+const N = V.nodes, n = N.length, E = V.links, m = E.length;
+const DAY0 = V.minDay, DAY1 = V.maxDay;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// ---------- palettes ----------
+// Groups (a folder, an area, a client: whatever the config calls them) and their colours come from the index.
+const CFG = V.cfg || {};
+const PAL = ['#5b9dff','#35d0ba','#ffb347','#b592ff','#ff7896','#5fe08a','#ffcf5c','#ff8a4c','#7ad7ff','#e3a6ff'];
+const BRAND = {};
+(CFG.groups && CFG.groups.length ? CFG.groups : [...new Set(N.map(d => d.b))].sort().map(name => ({name})))
+  .forEach((g, i) => { BRAND[g.name] = g.color || (g.name === 'Other' ? '#9aa3b5' : PAL[i % PAL.length]); });
+if (!BRAND.Other) BRAND.Other = '#9aa3b5';
+const GLABEL = CFG.groupLabel || 'Group';
+const VIEWS = (CFG.views && CFG.views.length ? CFG.views : ['map', 'folders', 'timeline', 'galaxy', 'helix']);
+const START = VIEWS.includes(CFG.defaultView) ? CFG.defaultView : VIEWS[0];
+const FULLTEXT = CFG.fullText !== false;
+document.title = (CFG.title || V.vault) + ' — Visualizer'; $('vname').textContent = CFG.title || V.vault; $('mgroup').textContent = GLABEL;
+document.querySelectorAll('#layouts button').forEach(b => { b.hidden = !VIEWS.includes(b.dataset.l); });
+if (!FULLTEXT) { $('q').placeholder = 'Search note titles…   press /'; document.querySelectorAll('#ntabs button').forEach(b => { b.hidden = b.dataset.t !== 'links'; }); }
+const STATUS = {active:'#5fe08a', review:'#ffcf5c', planning:'#5b9dff', hold:'#ff8a4c', done:'#35d0ba', archived:'#6b7389', other:'#b592ff', none:'#39405a'};
+const STATUS_LABEL = {active:'In progress', review:'Draft or in review', planning:'Planning', hold:'On hold', done:'Done', archived:'Archived', other:'Other status', none:'No status'};
+const TYPE_COLS = ['#5b9dff','#ffb347','#35d0ba','#b592ff','#ff7896','#5fe08a','#ffcf5c','#ff8a4c','#7ad7ff','#e3a6ff'];
+const OTHER_COL = '#5f6780';
+const typeCount = {};
+for (const d of N) typeCount[d.ty] = (typeCount[d.ty] || 0) + 1;
+const TYPE = Object.fromEntries(Object.keys(typeCount).sort((a, b) => typeCount[b] - typeCount[a]).slice(0, TYPE_COLS.length).map((t, i) => [t, TYPE_COLS[i]]));
+const MODES = {
+  brand:  {key: d => d.b, col: k => BRAND[k] || OTHER_COL, label: k => k},
+  type:   {key: d => TYPE[d.ty] ? d.ty : 'other', col: k => TYPE[k] || OTHER_COL, label: k => k === 'other' ? 'Other types' : k.replace(/-/g, ' ')},
+  status: {key: d => d.s, col: k => STATUS[k], label: k => STATUS_LABEL[k]},
+};
+
+// ---------- graph tables ----------
+const inDeg = new Uint16Array(n), outDeg = new Uint16Array(n);
+const nbr = Array.from({length: n}, () => []), outs = Array.from({length: n}, () => new Set()), ins = Array.from({length: n}, () => new Set());
+for (const [a, b] of E) { outDeg[a]++; inDeg[b]++; nbr[a].push(b); nbr[b].push(a); outs[a].add(b); ins[b].add(a); }
+for (let i = 0; i < n; i++) nbr[i] = [...new Set(nbr[i])].sort((a, b) => inDeg[b] - inDeg[a]);
+const deg = i => nbr[i].length;
+const kids = Array.from({length: n}, () => []);
+for (let i = 0; i < n; i++) if (N[i].up >= 0) kids[N[i].up].push(i);
+const orphans = []; for (let i = 0; i < n; i++) if (!nbr[i].length) orphans.push(i);
+const vaultCount = N.filter(d => !d.g).length;
+const byPath = new Map(), byName = new Map();
+N.forEach((d, i) => { if (d.g) return; byPath.set(d.p.toLowerCase(), i); const b = d.p.split('/').pop().toLowerCase(); if (!byName.has(b)) byName.set(b, i); });
+const resolve = t => { t = t.split('|')[0].split('#')[0].trim().toLowerCase().replace(/\.md$/, ''); return byPath.get(t) ?? byName.get(t.split('/').pop()) ?? -1; };
+
+const base = new Float32Array(n), rec = new Float32Array(n);
+for (let i = 0; i < n; i++) {
+  base[i] = 6 + 3.4 * Math.sqrt(inDeg[i]);
+  rec[i] = 0.42 + 0.58 * Math.exp(-(DAY1 - N[i].u) / 50);   // recently updated notes glow brighter
+}
+let seed = 20261226;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// ---------- dates ----------
+const MONTH = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WDAY = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const dayDate = d => new Date(d * 86400000);
+const fmtDay = d => { const t = dayDate(d); return `${String(t.getUTCDate()).padStart(2, '0')} ${MONTH[t.getUTCMonth()]} ${t.getUTCFullYear()}`; };
+const MNAME = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+const RE_ISO = /\b(20\d\d)-(\d\d)-(\d\d)\b/;
+const RE_DM = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MNAME})\\b\\.?(?:,?\\s+(20\\d\\d))?`);
+const RE_MD = new RegExp(`\\b(${MNAME})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`);
+function toDay(y, mo, d) {
+  if (mo < 0 || mo > 11 || d < 1 || d > 31) return null;
+  const v = Math.round(Date.UTC(y, mo, d) / 86400000);
+  return v >= DAY0 - 400 && v <= DAY1 + 45 ? v : null;
+}
+// First date written in a piece of text: 2026-11-14, 14 Nov, 14 Nov 2026, Nov 14. Year defaults to the note's.
+function parseDate(s, yr) {
+  let x = RE_ISO.exec(s); if (x) return toDay(+x[1], +x[2] - 1, +x[3]);
+  x = RE_DM.exec(s); if (x) return toDay(+(x[3] || yr), MONTH.indexOf(x[2].slice(0, 3)), +x[1]);
+  x = RE_MD.exec(s); if (x) return toDay(+(x[3] || yr), MONTH.indexOf(x[1].slice(0, 3)), +x[2]);
+  return null;
+}
+
+// ---------- layouts: force maps (2D and 3D) ----------
+// Each group pulls its notes towards its own spot on a ring, so groups settle apart.
+const ANCHOR3 = {Other: [0, 0, 0]}, ANCHOR2 = {Other: [0, 0, 0]};
+{
+  const names = Object.keys(BRAND).filter(b => b !== 'Other'), k = names.length;
+  names.forEach((b, i) => {
+    const a = i / k * Math.PI * 2 - Math.PI / 2, r2 = k > 1 ? 270 : 0, r3 = k > 1 ? 150 : 0;
+    ANCHOR2[b] = [Math.cos(a) * r2 * 1.1, -Math.sin(a) * r2, 0];
+    ANCHOR3[b] = [Math.cos(a) * r3, (i % 3 - 1) * 70, Math.sin(a) * r3];
+  });
+}
+const eStr = new Float32Array(m), eBias = new Float32Array(m);
+for (let e = 0; e < m; e++) {
+  const [a, b] = E[e];
+  eBias[e] = deg(b) / (deg(a) + deg(b));
+  eStr[e] = (N[a].d || N[b].d ? 0.25 : 1) / Math.min(deg(a), deg(b));
+}
+function makeSim(flat) {
+  const A = flat ? ANCHOR2 : ANCHOR3, p = new Float32Array(n * 3), v = new Float32Array(n * 3);
+  const REP = flat ? 95 : 26, LINK = flat ? 30 : 26, CUT = flat ? 90000 : 40000, spread = flat ? 260 : 120, GRAV = flat ? 0.028 : 0.035;
+  for (let i = 0; i < n; i++) {
+    const a = A[N[i].b] || A.Other;
+    p[i * 3] = a[0] + (rnd() - .5) * spread; p[i * 3 + 1] = a[1] + (rnd() - .5) * spread; p[i * 3 + 2] = flat ? 0 : a[2] + (rnd() - .5) * spread;
+  }
+  const sim = {p, left: 360, alpha: 1, tick() {
+    const alpha = sim.alpha;
+    for (let i = 0; i < n; i++) {
+      const ix = i * 3, x = p[ix], y = p[ix + 1], z = p[ix + 2], ci = 1 + base[i] * 0.06;
+      for (let j = i + 1; j < n; j++) {
+        const jx = j * 3, dx = x - p[jx], dy = y - p[jx + 1], dz = z - p[jx + 2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > CUT) continue;
+        const f = alpha * REP * ci * (1 + base[j] * 0.06) / (d2 + 16);
+        v[ix] += dx * f; v[ix + 1] += dy * f; v[ix + 2] += dz * f;
+        v[jx] -= dx * f; v[jx + 1] -= dy * f; v[jx + 2] -= dz * f;
+      }
+    }
+    for (let e = 0; e < m; e++) {
+      const a = E[e][0] * 3, b = E[e][1] * 3;
+      const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+      const f = (d - LINK) / d * alpha * eStr[e], fa = f * eBias[e], fb = f - fa;   // the better-connected end moves less
+      v[a] += dx * fa; v[a + 1] += dy * fa; v[a + 2] += dz * fa;
+      v[b] -= dx * fb; v[b + 1] -= dy * fb; v[b + 2] -= dz * fb;
+    }
+    for (let i = 0; i < n; i++) {
+      const ix = i * 3, a = A[N[i].b] || A.Other, g = alpha * (nbr[i].length ? GRAV : GRAV * 0.4);
+      for (let k = 0; k < 3; k++) { v[ix + k] = (v[ix + k] + (a[k] - p[ix + k]) * g) * 0.6; p[ix + k] += v[ix + k]; }
+    }
+    sim.alpha *= 0.986; sim.left--;
+  }};
+  for (let k = 0; k < 40; k++) sim.tick();      // head start so the first frame is not a ball of noise
+  return sim;
+}
+const simMap = makeSim(true);
+let simGal = null;                               // built the first time the 3D view is opened
+
+// ---------- layouts: helix (3D) and timeline (2D) ----------
+const hel = new Float32Array(n * 3), tml = new Float32Array(n * 3);
+const HEL_Y = 1.7, MID = (DAY0 + DAY1) / 2, HEL_TURN = 30.44, TLX = 7;
+const anchors = [];        // fixed labels that belong to one layout: months, lanes
+const TLBOX = {w: (DAY1 - DAY0) * TLX / 2 + 40, h: 100};
+{
+  const byDay = [...N.keys()].sort((a, b) => N[a].c - N[b].c || inDeg[b] - inDeg[a]);
+  const perDay = {}, perDayDaily = {};
+  for (const i of byDay) {
+    const c = N[i].c, ang = (c - DAY0) / HEL_TURN * Math.PI * 2;
+    let r, a = ang, y = (c - MID) * HEL_Y;
+    if (N[i].d) { const k = perDayDaily[c] = (perDayDaily[c] || 0) + 1; r = 22 + 9 * k; }
+    else { const j = (perDay[c] = (perDay[c] || 0) + 1) - 1; r = 95 + 8 * Math.floor(j / 12); a += (j % 4 - 1.5) * 0.05; y += (Math.floor(j / 4) % 3 - 1) * 4.5; }
+    hel[i * 3] = Math.cos(a) * r; hel[i * 3 + 1] = y; hel[i * 3 + 2] = Math.sin(a) * r;
+  }
+  // flat timeline: one lane per group, notes stacked upward on their day
+  const lanes = Object.keys(BRAND).filter(b => N.some(d => d.b === b));
+  const ROW = 4.8, slot = {}, rows = {}, stackAt = new Uint16Array(n);
+  for (const i of byDay) { const k = N[i].b + ':' + N[i].c, j = slot[k] = (slot[k] || 0) + 1; rows[N[i].b] = Math.max(rows[N[i].b] || 1, Math.ceil(j / 3)); stackAt[i] = j - 1; }
+  let y = 0; const laneY = {};
+  for (const b of lanes) { laneY[b] = y; y += (rows[b] || 1) * ROW + 26; }
+  const total = y - 26;
+  for (let i = 0; i < n; i++) {
+    const j = stackAt[i], col = j % 3, row = Math.floor(j / 3);
+    tml[i * 3] = (N[i].c - MID) * TLX + (col - 1) * 2.2; tml[i * 3 + 1] = (laneY[N[i].b] ?? 0) + row * ROW + (col === 1 ? ROW / 2 : 0) - total / 2; tml[i * 3 + 2] = 0;
+  }
+  TLBOX.h = total / 2 + 30;
+  const x0 = (DAY0 - MID) * TLX;
+  for (const b of lanes) anchors.push({layout: 'timeline', text: b, cls: 'lane', pos: [x0 - 16, laneY[b] - total / 2, 0], right: true});
+  const t = dayDate(DAY0); t.setUTCDate(1);
+  for (;;) {
+    const d = Math.round(t.getTime() / 86400000);
+    if (d > DAY1) break;
+    const label = `${MONTH[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
+    if (d >= DAY0 - 20) {
+      anchors.push({layout: 'helix', text: label, cls: 'month', pos: [0, (d - MID) * HEL_Y, 0], day: d});
+      anchors.push({layout: 'timeline', text: label, cls: 'month', pos: [(Math.max(d, DAY0) - MID) * TLX, -total / 2 - 14, 0], day: d});
+    }
+    t.setUTCMonth(t.getUTCMonth() + 1);
+  }
+}
+
+// ---------- layout: folders (2D). Each directory is a box sized by the notes under it; sub-directories nest inside. ----------
+const fld = new Float32Array(n * 3), FBOX = {w: 100, h: 100}, fRects = [], FOLD = new Array(n);
+{
+  const root = {name: '', path: '', kids: new Map(), own: [], depth: 0};
+  for (let i = 0; i < n; i++) {
+    const d = N[i], parts = (d.g ? 'Outside the vault/' + d.p : d.p).split('/');
+    if (d.g !== 2) parts.pop();                     // a note sits in its parent folder; an outside folder sits in itself
+    let f = root, path = '';
+    for (const sg of parts) { path = path ? path + '/' + sg : sg; if (!f.kids.has(sg)) f.kids.set(sg, {name: sg, path, kids: new Map(), own: [], depth: f.depth + 1}); f = f.kids.get(sg); }
+    f.own.push(i); FOLD[i] = path.toLowerCase();
+  }
+  const CELL = 9, HEAD = 9, PAD = 2.5;
+  const weigh = f => { let w = f.own.length; f.count = f.own.length; for (const k of f.kids.values()) { w += weigh(k); f.count += k.count; } return f.w = w * 1.1 + 2.5; };
+  weigh(root);
+  const squarify = (items, x, y, w, h) => {
+    items = items.filter(t => t.w > 0).sort((a, b) => b.w - a.w);
+    const k = w * h / items.reduce((a, t) => a + t.w, 0);
+    let i = 0;
+    while (i < items.length) {
+      const short = Math.max(1e-6, Math.min(w, h)), row = [];
+      let sum = 0, best = Infinity, mx = 0, mn = Infinity, j = i;
+      for (; j < items.length; j++) {
+        const a = items[j].w * k, s2 = sum + a, hi = Math.max(mx, a), lo = Math.min(mn, a);
+        const worst = Math.max(short * short * hi / (s2 * s2), s2 * s2 / (short * short * lo));
+        if (row.length && worst > best) break;
+        best = worst; sum = s2; mx = hi; mn = lo; row.push(items[j]);
+      }
+      const thick = sum / short; let off = 0;
+      for (const t of row) { const len = t.w * k / thick; t.r = w >= h ? [x, y + off, thick, len] : [x + off, y, len, thick]; off += len; }
+      if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+      i = j;
+    }
+  };
+  const area = root.w * CELL * CELL, RW = Math.sqrt(area * 1.55), RH = area / RW;
+  const place = (f, x, y, w, h) => {
+    f.r = [x, y, w, h];
+    if (f !== root) fRects.push(f);
+    const pad = Math.min(PAD, w * 0.06, h * 0.06), head = f === root ? 0 : Math.min(HEAD, h * 0.3);
+    const ix = x + pad, iy = y + head + pad, iw = Math.max(0.5, w - pad * 2), ih = Math.max(0.5, h - head - pad * 2);
+    const block = {w: f.own.length, own: true}, items = [...f.kids.values(), block];
+    squarify(items, ix, iy, iw, ih);
+    for (const k of f.kids.values()) place(k, ...k.r);
+    if (f.own.length) {
+      const [bx, by, bw, bh] = block.r, c = f.own.length, cols = Math.max(1, Math.min(c, Math.round(Math.sqrt(c * bw / Math.max(bh, 1e-6))))), rows = Math.ceil(c / cols);
+      f.own.sort((a, b) => N[b].u - N[a].u);
+      f.own.forEach((i, q) => { fld[i * 3] = bx + (q % cols + 0.5) * bw / cols - RW / 2; fld[i * 3 + 1] = RH / 2 - (by + (Math.floor(q / cols) + 0.5) * bh / rows); fld[i * 3 + 2] = 0; });
+    }
+  };
+  place(root, 0, 0, RW, RH);
+  FBOX.w = RW / 2 + 12; FBOX.h = RH / 2 + 12;
+  for (const f of fRects) {
+    const [x, y, w, h] = f.r;
+    f.box = [x - RW / 2, RH / 2 - y, w, h];        // world: left, top, width, height
+    anchors.push({layout: 'folders', text: f.name, count: f.count, cls: 'fold', fold: true, path: f.path, pos: [f.box[0] + 1.2, f.box[1] - 1.2, 0], w, h});
+  }
+}
+
+// ---------- three.js scene ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06070c);
+const camera = new THREE.PerspectiveCamera(50, 1, 1, 8000);
+camera.position.set(0, 0, 1100);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.1;
+controls.minDistance = 25; controls.maxDistance = 3500;
+controls.screenSpacePanning = true; controls.zoomToCursor = true;
+controls.autoRotateSpeed = 0.35;
+
+const pos = new Float32Array(simMap.p);
+const colAttr = new Float32Array(n * 3), sizeAttr = new Float32Array(n), alphaAttr = new Float32Array(n), blurAttr = new Float32Array(n), ghostAttr = new Float32Array(n);
+for (let i = 0; i < n; i++) ghostAttr[i] = N[i].g || 0;
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+pGeo.setAttribute('color', new THREE.BufferAttribute(colAttr, 3));
+pGeo.setAttribute('size', new THREE.BufferAttribute(sizeAttr, 1));
+pGeo.setAttribute('alpha', new THREE.BufferAttribute(alphaAttr, 1));
+pGeo.setAttribute('blur', new THREE.BufferAttribute(blurAttr, 1));
+pGeo.setAttribute('ghost', new THREE.BufferAttribute(ghostAttr, 1));
+const uScale = {value: 1000};
+const pMat = new THREE.ShaderMaterial({
+  uniforms: {uScale, uMax: {value: 90}, uDof: {value: 0}, uFocus: {value: 600}},
+  vertexShader: `
+    attribute float size; attribute float alpha; attribute float blur; attribute float ghost; attribute vec3 color;
+    uniform float uScale; uniform float uMax; uniform float uDof; uniform float uFocus;
+    varying vec3 vColor; varying float vAlpha; varying float vBlur; varying float vGhost;
+    void main(){
+      vColor = color; vAlpha = alpha; vGhost = ghost;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      // depth of field: notes outside the current selection blur, more so away from the focal plane
+      float off = smoothstep(0.1, 0.9, abs(-mv.z - uFocus) / uFocus);
+      vBlur = clamp(blur * (1.0 + uDof * off), 0.0, 1.0);
+      gl_PointSize = clamp(size * (1.0 + vBlur * 1.6) * uScale / -mv.z, 2.0, uMax * (1.0 + vBlur));
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    varying vec3 vColor; varying float vAlpha; varying float vBlur; varying float vGhost;
+    void main(){
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float core = smoothstep(0.42, 0.30, d);
+      float ring = smoothstep(0.24, 0.32, d) * smoothstep(0.46, 0.38, d);     // files outside the vault are hollow
+      float body = mix(core, ring * 0.95 + core * 0.08, step(0.5, vGhost));
+      float glow = pow(1.0 - d, 2.4) * 0.5;
+      float sharp = body + glow;
+      float soft = smoothstep(1.0, 0.35, d) * 0.2;                            // out-of-focus disc
+      gl_FragColor = vec4(vColor + body * 0.28 * (1.0 - vBlur), mix(sharp, soft, vBlur) * vAlpha);
+    }`,
+  transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+});
+const points = new THREE.Points(pGeo, pMat);
+points.frustumCulled = false;
+
+const ePos = new Float32Array(m * 6), eCol = new Float32Array(m * 6);
+const eGeo = new THREE.BufferGeometry();
+eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
+eGeo.setAttribute('color', new THREE.BufferAttribute(eCol, 3));
+const lineMat = () => new THREE.LineBasicMaterial({vertexColors: true, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending});
+const lines = new THREE.LineSegments(eGeo, lineMat());
+lines.frustumCulled = false;
+
+// the light that travels along a link when you move from one note to another
+const TRAIL = 18, bPos = new Float32Array(TRAIL * 3), bA = new Float32Array(TRAIL);
+const bGeo = new THREE.BufferGeometry();
+bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+bGeo.setAttribute('a', new THREE.BufferAttribute(bA, 1));
+const beamPts = new THREE.Points(bGeo, new THREE.ShaderMaterial({
+  uniforms: {uScale},
+  vertexShader: `attribute float a; uniform float uScale; varying float vA;
+    void main(){ vA = a; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = clamp((5.0 + 26.0 * a * a) * uScale / -mv.z, 3.0, 110.0); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `varying float vA;
+    void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float g = pow(1.0 - d, 2.2);
+      gl_FragColor = vec4(vec3(1.0, 0.84, 0.5) + g * 0.5, g * vA); }`,
+  transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+}));
+beamPts.frustumCulled = false; beamPts.visible = false;
+const blPos = new Float32Array(6), blCol = new Float32Array(6);
+const blGeo = new THREE.BufferGeometry();
+blGeo.setAttribute('position', new THREE.BufferAttribute(blPos, 3));
+blGeo.setAttribute('color', new THREE.BufferAttribute(blCol, 3));
+const beamLine = new THREE.LineSegments(blGeo, lineMat());
+beamLine.frustumCulled = false; beamLine.visible = false;
+// outlines of the folder boxes, shown in the Folders view only
+const folderLines = (() => {
+  const P = new Float32Array(fRects.length * 24), C = new Float32Array(fRects.length * 24);
+  fRects.forEach((f, k) => {
+    const [x, y, w, h] = f.box, c = Math.max(0.1, 0.36 - f.depth * 0.045), q = [x, y, x + w, y, x + w, y, x + w, y - h, x + w, y - h, x, y - h, x, y - h, x, y];
+    for (let j = 0; j < 8; j++) { P[k * 24 + j * 3] = q[j * 2]; P[k * 24 + j * 3 + 1] = q[j * 2 + 1]; C[k * 24 + j * 3] = c * 0.8; C[k * 24 + j * 3 + 1] = c * 0.88; C[k * 24 + j * 3 + 2] = c * 1.15; }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  const o = new THREE.LineSegments(g, lineMat()); o.frustumCulled = false; o.visible = false; return o;
+})();
+scene.add(folderLines, lines, beamLine, points, beamPts);
+{ // faint backdrop stars for depth
+  const s = new Float32Array(900 * 3);
+  for (let i = 0; i < 900; i++) {
+    const r = 2200 + rnd() * 1800, th = rnd() * Math.PI * 2, ph = Math.acos(2 * rnd() - 1);
+    s[i * 3] = r * Math.sin(ph) * Math.cos(th); s[i * 3 + 1] = r * Math.cos(ph); s[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color: 0x56607c, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.45})));
+}
+
+// ---------- state ----------
+const S = {
+  layout: 'map', mode: 'brand', tNow: DAY1, playing: false, daily: true, ghosts: true,
+  focus: -1, hover: -1, hl: null,
+  q: '', Q: null, hits: [], hitSet: new Set(), rows: [], sel: -1, searchOn: false, sort: 'rel', ms: 0, markRe: null,
+  tab: 'links', hist: [], hpos: -1,
+};
+const is2D = () => S.layout === 'map' || S.layout === 'timeline' || S.layout === 'folders';
+const layoutArr = () => S.layout === 'map' ? simMap.p : S.layout === 'galaxy' ? simGal.p : S.layout === 'helix' ? hel : S.layout === 'folders' ? fld : tml;
+const shown = i => (N[i].c <= S.tNow && (S.daily || !N[i].d) && (S.ghosts || !N[i].g)) || (S.searchOn && S.hitSet.has(i)) || i === S.focus;
+const vis = new Float32Array(n).fill(0), hla = new Float32Array(n).fill(1);
+const eHot = new Uint8Array(m), eHov = new Uint8Array(m);
+const hov = {set: null, cross: new Set(), order: [], sub: ''};
+let beam = null, arriveT = -10;
+const tmpC = new THREE.Color();
+
+function applyColours() {
+  const M = MODES[S.mode];
+  for (let i = 0; i < n; i++) { tmpC.set(M.col(M.key(N[i]))); colAttr[i * 3] = tmpC.r; colAttr[i * 3 + 1] = tmpC.g; colAttr[i * 3 + 2] = tmpC.b; }
+  pGeo.attributes.color.needsUpdate = true;
+  renderLegend();
+}
+const legendTok = k => mkTok(S.mode, k);
+function renderLegend() {
+  const M = MODES[S.mode], groups = {}, from = S.searchOn ? S.hits.map(h => N[h.i]) : N;
+  for (const d of from) { const k = M.key(d); groups[k] = (groups[k] || 0) + 1; }
+  for (const d of N) { const k = M.key(d); if (!(k in groups) && hasToken(legendTok(k))) groups[k] = 0; }
+  $('legend').innerHTML = Object.keys(groups).sort((a, b) => groups[b] - groups[a]).map(k =>
+    `<button data-k="${esc(k)}" class="${hasToken(legendTok(k)) ? 'on' : ''}" title="Add or remove this as a search condition"><i class="dot" style="background:${M.col(k)}"></i><span>${esc(M.label(k))}</span><em>${groups[k]}</em></button>`).join('');
+  document.querySelectorAll('#words button').forEach(b => b.classList.toggle('on', hasToken(b.dataset.w)));
+  if ($('orph')) { $('orph').classList.toggle('on', hasToken('is:orphan')); $('gho').classList.toggle('on', hasToken('is:outside')); }
+}
+
+// What is in focus right now: search results win, then the focused note and its links, then a legend group.
+function updateHl() {
+  let set = null;
+  if (S.searchOn) { set = new Set(S.hitSet); if (S.focus >= 0) set.add(S.focus); }
+  else if (S.focus >= 0) { set = new Set(nbr[S.focus]); set.add(S.focus); }
+  S.hl = set;
+  if (S.focus >= 0) for (let e = 0; e < m; e++) eHot[e] = E[e][0] === S.focus || E[e][1] === S.focus;
+  else if (set) for (let e = 0; e < m; e++) eHot[e] = set.has(E[e][0]) && set.has(E[e][1]);
+  const h = S.hover; S.hover = -2; setHover(h);
+  refreshLabels(); updateHint();
+}
+// Hovering a note lights its direct links. A link that leaves the current collection (the search
+// results or selection if there is one, otherwise the note's own colour group) is drawn in the accent colour.
+function setHover(i) {
+  if (i === S.hover) return;
+  S.hover = i; eHov.fill(0); hov.set = null; hov.cross = new Set(); hov.order = []; hov.sub = '';
+  canvas.classList.toggle('pick', i >= 0);
+  if (i < 0) return;
+  const M = MODES[S.mode], g = M.key(N[i]);
+  const outside = j => S.hl ? !S.hl.has(j) : M.key(N[j]) !== g;
+  for (const j of nbr[i]) if (outside(j)) hov.cross.add(j);
+  hov.set = new Set(nbr[i]); hov.set.add(i);
+  hov.order = nbr[i].filter(shown).sort((a, b) => (hov.cross.has(b) - hov.cross.has(a)) || inDeg[b] - inDeg[a]).slice(0, 16);
+  for (let e = 0; e < m; e++) { const a = E[e][0], b = E[e][1]; if (a === i || b === i) eHov[e] = hov.cross.has(a === i ? b : a) ? 2 : 1; }
+  const what = S.hl ? (S.searchOn ? 'outside the results' : 'outside this selection') : `outside ${M.label(g)}`;
+  hov.sub = nbr[i].length ? `${nbr[i].length} link${nbr[i].length === 1 ? '' : 's'}` + (hov.cross.size ? ` · ${hov.cross.size} ${what}` : '') : 'no links';
+}
+
+// ---------- camera ----------
+const cam = {active: false, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), zoom: 0, follow: false};
+let W = 1, H = 1, viewDx = 0, appliedDx = 1e9, goalDx = 0, freeFrac = 1, autoFit = true;
+const TANV = Math.tan(25 * Math.PI / 180);
+function insets() {
+  const wide = W > 900, left = wide ? $('left').offsetWidth + 28 : 0, right = wide && $('note').classList.contains('show') ? ($('note').classList.contains('wide') ? Math.min(700, W * 0.48) : 380) + 28 : 0;
+  goalDx = (left + (W - right)) / 2 - W / 2; freeFrac = Math.max(0.25, (W - left - right) / W);
+}
+function fitDist(halfW, halfH) { return Math.max(halfH / TANV, halfW / (TANV * (W / H) * freeFrac)) * 1.1; }
+function flyTo(c, dist) {
+  const dir = is2D() ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+  cam.tgt.copy(c); cam.pos.copy(c).addScaledVector(dir, Math.min(dist, controls.maxDistance)); cam.active = true; cam.zoom = 0; cam.follow = false;
+}
+function frameIds(ids) {
+  if (!ids.length) return;
+  const A = layoutArr(), c = new THREE.Vector3();
+  for (const i of ids) { c.x += A[i * 3] / ids.length; c.y += A[i * 3 + 1] / ids.length; c.z += A[i * 3 + 2] / ids.length; }
+  let hw = 0, hh = 0, r = 0;
+  for (const i of ids) { const dx = A[i * 3] - c.x, dy = A[i * 3 + 1] - c.y, dz = A[i * 3 + 2] - c.z; hw = Math.max(hw, Math.abs(dx)); hh = Math.max(hh, Math.abs(dy)); r = Math.max(r, Math.hypot(dx, dy, dz)); }
+  flyTo(c, is2D() ? fitDist(Math.max(hw, 70) + 30, Math.max(hh, 50) + 30) : fitDist(Math.max(r, 70), Math.max(r, 70)) * 1.1);
+}
+function flyHome() {
+  if (S.layout === 'timeline') return flyTo(new THREE.Vector3(0, 0, 0), fitDist(TLBOX.w, TLBOX.h));
+  if (S.layout === 'folders') return flyTo(new THREE.Vector3(0, 0, 0), fitDist(FBOX.w, FBOX.h));
+  if (S.layout === 'helix') { cam.pos.set(520, 110, 520); cam.tgt.set(0, 0, 0); cam.active = true; cam.zoom = 0; cam.follow = false; return; }
+  const A = layoutArr(), c = new THREE.Vector3(), d = [];
+  for (let i = 0; i < n; i++) { c.x += A[i * 3] / n; c.y += A[i * 3 + 1] / n; c.z += A[i * 3 + 2] / n; }
+  for (let i = 0; i < n; i++) d.push(Math.hypot(A[i * 3] - c.x, A[i * 3 + 1] - c.y, A[i * 3 + 2] - c.z));
+  const r = d.sort((a, b) => a - b)[Math.floor(n * 0.95)];
+  if (S.layout === 'map') return flyTo(c, fitDist(r, r));
+  cam.tgt.copy(c); cam.pos.set(c.x, c.y + r * 0.45, c.z + r * 2.5); cam.active = true; cam.zoom = 0; cam.follow = false;
+}
+controls.addEventListener('start', () => { cam.active = false; cam.zoom = 0; cam.follow = false; autoFit = false; });
+
+function setLayout(l) {
+  if (l === 'galaxy' && !simGal) simGal = makeSim(false);
+  S.layout = l;
+  folderLines.visible = l === 'folders';
+  const flat = is2D();
+  controls.enableRotate = !flat;
+  controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  controls.touches.ONE = flat ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  document.querySelectorAll('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.l === l));
+  beam = null;
+  if (S.focus >= 0) zoomToFocus(); else if (S.hl) frameIds([...S.hl]); else flyHome();
+  refreshLabels();
+}
+function zoomToFocus() {
+  const want = 250 + base[S.focus] * 2, now = camera.position.distanceTo(controls.target);
+  cam.zoom = now > want ? want : now < want * 0.45 ? want * 0.7 : 0;
+  cam.active = false; cam.follow = true;
+}
+
+// ---------- labels ----------
+const labelBox = $('labels'), POOL = 56, pool = [];
+for (let i = 0; i < POOL; i++) { const d = document.createElement('div'); d.className = 'lb'; d.style.opacity = 0; labelBox.appendChild(d); pool.push({el: d, key: ''}); }
+for (const a of anchors) {
+  a.el = document.createElement('div'); a.el.className = 'lb ' + a.cls; a.el.textContent = a.text; a.el.style.opacity = 0; labelBox.appendChild(a.el);
+  if (a.fold) { a.el.innerHTML = esc(a.text) + `<i>${a.count}</i>`; a.el.style.display = 'none'; a.el.title = a.path + ' — click to search inside this folder'; a.el.onclick = () => toggleToken(`folder:"${a.path}"`); }
+}
+let labelIds = [], navIds = [];
+// The notes the number keys jump to: search results while searching, otherwise the focused note's links.
+function refreshLabels() {
+  if (S.searchOn) { navIds = [...new Set(S.rows.map(r => r.i))].slice(0, 9); labelIds = [...new Set([...navIds, ...S.hits.slice(0, 40).map(h => h.i)])]; if (S.focus >= 0 && !labelIds.includes(S.focus)) labelIds.unshift(S.focus); }
+  else if (S.focus >= 0) { const nb = nbr[S.focus].filter(shown); navIds = nb.slice(0, 9); labelIds = [S.focus, ...nb.slice(0, 34)]; }
+  else if (S.layout === 'folders' && !S.hl) { navIds = []; labelIds = []; }      // folder names carry this view; note names show on hover
+  else { navIds = []; const from = S.hl ? [...S.hl] : [...N.keys()]; labelIds = from.filter(shown).sort((a, b) => inDeg[b] - inDeg[a]).slice(0, 36); }
+}
+const sx = new Float32Array(n), sy = new Float32Array(n), sw = new Float32Array(n);
+const v4 = new THREE.Vector3();
+function project() {
+  const e = camera.matrixWorldInverse.elements, pe = camera.projectionMatrix.elements;
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    const vx = e[0] * x + e[4] * y + e[8] * z + e[12], vy = e[1] * x + e[5] * y + e[9] * z + e[13], vz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    if (vz > -1) { sw[i] = 0; continue; }
+    sx[i] = ((pe[0] * vx + pe[8] * vz) / -vz * .5 + .5) * W; sy[i] = (-(pe[5] * vy + pe[9] * vz) / -vz * .5 + .5) * H; sw[i] = -vz;
+  }
+}
+function drawLabels() {
+  let ids = labelIds;
+  if (S.hover >= 0) { const seen = new Set([S.hover, ...hov.order]); ids = [S.hover, ...hov.order, ...labelIds.filter(i => !seen.has(i))]; }
+  const boxes = [];
+  for (let k = 0; k < POOL; k++) {
+    const L = pool[k], i = k < ids.length ? ids[k] : -1;
+    let clash = false;
+    const hot = i === S.hover || i === S.focus, cross = S.hover >= 0 && hov.cross.has(i);
+    if (i >= 0 && sw[i]) {
+      const x0 = sx[i], y0 = sy[i] - 9, x1 = x0 + Math.min(300, N[i].t.length * 6.4 + (i === S.hover ? hov.sub.length * 6 : 0)) + 40, y1 = y0 + 18;
+      clash = !hot && boxes.some(b => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]);
+      if (!clash) boxes.push([x0, y0, x1, y1]);
+    }
+    if (i < 0 || !sw[i] || vis[i] < 0.3 || clash) { if (L.key !== '') { L.el.style.opacity = 0; L.key = ''; } continue; }
+    const num = navIds.indexOf(i) + 1, sub = i === S.hover ? hov.sub : '', key = i + ':' + num + ':' + (hot ? 1 : 0) + (cross ? 'x' : '') + sub;
+    if (L.key !== key) { L.el.innerHTML = (num ? `<b>${num}</b>` : '') + esc(N[i].t) + (sub ? `<span class="sub">${esc(sub)}</span>` : ''); L.el.className = hot ? 'lb hot' : cross ? 'lb x' : 'lb'; L.key = key; }
+    const r = Math.min(10, sizeAttr[i] * uScale.value / sw[i] / renderer.getPixelRatio() * 0.22);
+    L.el.style.transform = `translate(${(sx[i] + r + 5).toFixed(1)}px,${(sy[i] - 8).toFixed(1)}px)`;
+    L.el.style.opacity = hot || cross ? 1 : Math.max(0.3, Math.min(0.92, 600 / sw[i])) * vis[i];
+  }
+  const ppu = H / (2 * camera.position.distanceTo(controls.target) * TANV);      // screen pixels per world unit in the flat views
+  for (const a of anchors) {
+    if (a.layout !== S.layout || (a.day && a.day > S.tNow + 31)) { a.el.style.opacity = 0; if (a.fold) a.el.style.display = 'none'; continue; }
+    v4.fromArray(a.pos).project(camera);
+    if (v4.z > 1) { a.el.style.opacity = 0; continue; }
+    const x = (v4.x * .5 + .5) * W, y = (-v4.y * .5 + .5) * H;
+    if (a.fold) {
+      const wp = a.w * ppu, show = wp > 54 && a.h * ppu > 22 && x > -wp && x < W && y > -20 && y < H;
+      a.el.style.display = show ? '' : 'none';
+      if (show) { a.el.style.maxWidth = (wp - 8).toFixed(0) + 'px'; a.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; a.el.style.opacity = 0.95; }
+      continue;
+    }
+    a.el.style.transform = a.right ? `translate(${x.toFixed(1)}px,${(y - 6).toFixed(1)}px) translateX(-100%)` : `translate(${(x - 28).toFixed(1)}px,${(y - 5).toFixed(1)}px)`;
+    a.el.style.opacity = 0.8;
+  }
+}
+
+// ---------- note text (loaded after the graph is on screen) ----------
+let TEXT = null, LOW = null, textFailed = false;
+const TLOW = N.map(d => d.t.toLowerCase());
+const lineCache = new Map();
+const linesOf = i => { let L = lineCache.get(i); if (!L) { L = (TEXT ? TEXT[i] : '').split('\n'); lineCache.set(i, L); if (lineCache.size > 400) lineCache.delete(lineCache.keys().next().value); } return L; };
+{
+  const s = document.createElement('script'); s.src = 'text.js';
+  s.onload = () => { TEXT = window.VAULT_TEXT; LOW = TEXT.map(t => t.toLowerCase()); lineCache.clear(); if (S.q.trim()) doSearch(false); if (S.focus >= 0) renderTab(); };
+  s.onerror = () => { textFailed = true; if (S.focus >= 0) renderTab(); };
+  document.head.appendChild(s);
+}
+
+// ---------- search ----------
+const FKEYS = 'group|brand|type|status|tag|toolset|folder|is';
+const FALIAS = {group: 'brand', toolset: 'tag'};      // group: and tag: are the names shown; the old ones still work
+const tokenize = q => q.match(new RegExp(`-?(?:(?:${FKEYS}):)?"[^"]*"|\\S+`, 'gi')) || [];
+const mkTok = (k, v) => `${k === 'brand' ? 'group' : k}:${/\s/.test(v) ? `"${v}"` : v}`.toLowerCase();
+// One query holds everything: words, "phrases", -exclusions and field filters.
+// Different fields combine with AND; two values for the same field combine with OR.
+function parseQuery(q) {
+  const terms = [], neg = [], filt = {}, parts = [];
+  for (const tok of tokenize(q)) {
+    const x = new RegExp(`^(-?)(?:(${FKEYS}):)?"?([^"]*)"?$`, 'i').exec(tok); if (!x) continue;
+    const v = x[3].toLowerCase(); if (!v) continue;
+    if (x[2]) { let k = x[2].toLowerCase(); k = FALIAS[k] || k; (filt[k] = filt[k] || []).push(v); parts.push({tok, k, v}); }
+    else if (v.length >= 2) { (x[1] ? neg : terms).push(v); parts.push({tok, k: x[1] ? 'not' : 'has', v}); }
+  }
+  return {terms, neg, filt, parts, active: terms.length > 0 || Object.keys(filt).length > 0};
+}
+function passes(d, f, i) {
+  if (f.brand && !f.brand.some(v => d.b.toLowerCase() === v)) return false;
+  if (f.type && !f.type.some(v => v === 'other' ? !TYPE[d.ty] : d.ty.toLowerCase() === v)) return false;
+  if (f.status && !f.status.some(v => d.s === v || STATUS_LABEL[d.s].toLowerCase().includes(v))) return false;
+  if (f.folder && !f.folder.some(v => FOLD[i] === v || FOLD[i].startsWith(v + '/'))) return false;
+  if (f.tag && !f.tag.some(v => v === 'any' ? d.ts && d.ts.length : d.ts && d.ts.some(x => x.includes(v)))) return false;
+  if (f.is) for (const v of f.is) {
+    if (v === 'daily' ? !d.d : v === 'outside' ? !d.g : v === 'vault' ? d.g : v === 'orphan' ? nbr[i].length > 0 : false) return false;
+  }
+  return true;
+}
+function toggleToken(tok) {
+  const T = tokenize(S.q), k = T.findIndex(t => t.toLowerCase() === tok.toLowerCase());
+  if (k >= 0) T.splice(k, 1); else T.push(tok);
+  S.q = T.join(' '); $('q').value = S.q; closeNote(false); doSearch();
+}
+const hasToken = tok => tokenize(S.q).some(t => t.toLowerCase() === tok.toLowerCase());
+function renderPills() {
+  const P = S.Q ? S.Q.parts : [];
+  const nice = p => p.k === 'has' ? `contains “${p.v}”` : p.k === 'not' ? `not “${p.v}”` : p.k === 'brand' ? `${GLABEL.toLowerCase()} = ${Object.keys(BRAND).find(b => b.toLowerCase() === p.v) || p.v}` : p.k === 'status' ? `status = ${STATUS_LABEL[p.v] || p.v}` : p.k === 'type' ? `type = ${p.v.replace(/-/g, ' ')}` : p.k === 'folder' ? `in folder ${p.v}` : p.k === 'tag' ? `tag = ${p.v.replace(/-/g, ' ')}` : `is ${p.v}`;
+  const order = {brand: 0, type: 1, status: 2, tag: 2.5, folder: 2.7, is: 3, has: 4, not: 5}, sorted = [...P].sort((a, b) => order[a.k] - order[b.k]);
+  $('pills').innerHTML = sorted.map((p, k) => (k ? `<em>${sorted[k - 1].k === p.k && order[p.k] < 4 ? 'or' : 'and'}</em>` : '') + `<button data-tok="${esc(p.tok)}" title="Remove this condition">${esc(nice(p))}<sup>×</sup></button>`).join('');
+}
+function runSearch() {
+  const t0 = performance.now(), Q = parseQuery(S.q), T = Q.terms;
+  S.Q = Q; S.hits = []; S.hitSet = new Set(); S.markRe = null;
+  if (!Q.active) return;
+  const df = new Uint16Array(T.length), cand = [];
+  for (let i = 0; i < n; i++) {
+    const d = N[i]; if (!passes(d, Q.filt, i)) continue;
+    const tl = TLOW[i], body = LOW ? LOW[i] : '';
+    if (Q.neg.some(t => tl.includes(t) || body.includes(t))) continue;
+    const cnt = new Uint8Array(T.length); let inT = 0, ok = true;
+    for (let k = 0; k < T.length; k++) {
+      const t = T[k]; let c = 0, p = body.indexOf(t);
+      while (p >= 0 && c < 24) { c++; p = body.indexOf(t, p + t.length); }
+      const th = tl.includes(t);
+      if (!c && !th) { ok = false; break; }
+      cnt[k] = c; if (th) inT++;
+    }
+    if (!ok) continue;
+    for (let k = 0; k < T.length; k++) if (cnt[k]) df[k]++;
+    cand.push({i, cnt, inT});
+  }
+  const phrase = T.join(' ');
+  for (const h of cand) {
+    const d = N[h.i]; let s = 0;
+    for (let k = 0; k < T.length; k++) { const c = h.cnt[k]; s += Math.log(1 + n / (1 + df[k])) * (c * 2.2 / (c + 1.2)); }
+    s += h.inT * 5; if (T.length && h.inT === T.length) s += 8; if (T.length && TLOW[h.i] === phrase) s += 30;
+    if (!T.length) s = 1;
+    h.score = s * (0.85 + 0.3 * rec[h.i]) * (d.d ? 0.55 : 1) * (d.g === 2 ? 0.5 : 1);
+  }
+  cand.sort((a, b) => b.score - a.score);
+  S.hits = cand; S.hitSet = new Set(cand.map(h => h.i));
+  if (T.length) S.markRe = new RegExp('(' + [...T].sort((a, b) => b.length - a.length).map(t => reEsc(esc(t))).join('|') + ')', 'gi');
+  S.ms = performance.now() - t0;
+}
+const markTerms = html => S.markRe ? html.replace(S.markRe, '<mark>$1</mark>') : html;
+const plainLine = s => s.replace(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/g, '$2').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+function snippet(i) {
+  if (!TEXT) return '';
+  const low = LOW[i]; let p = -1;
+  for (const t of S.Q.terms) { p = low.indexOf(t); if (p >= 0) break; }
+  if (p < 0) return esc(plainLine(TEXT[i].slice(0, 170)));
+  const a = Math.max(0, p - 70), b = Math.min(low.length, p + 130);
+  return (a > 0 ? '…' : '') + markTerms(esc(plainLine(TEXT[i].slice(a, b)))) + (b < low.length ? '…' : '');
+}
+// Walk a note line by line, keeping track of the date each line belongs to: its own date if it
+// has one, else the nearest dated heading or dated line above, else the note's own date.
+function scanLines(i, test, cap) {
+  const d = N[i], L = linesOf(i), yr = dayDate(d.c).getUTCFullYear(), out = [];
+  let ctx = null, ctxLevel = 9, inCode = false;
+  for (let k = 0; k < L.length; k++) {
+    const ln = L[k];
+    if (/^\s*```/.test(ln)) { inCode = !inCode; continue; }
+    if (inCode || !ln.trim()) continue;
+    const head = /^(#{1,6})\s/.exec(ln), lead = ln.replace(/^[\s#>*+\-|]*(?:\d+[.)]\s)?[\s*_[\]xX]*/, '').slice(0, 30);
+    const ld = parseDate(lead, yr);
+    if (ld != null) { ctx = ld; ctxLevel = head ? head[1].length : 8; }
+    else if (head && head[1].length <= ctxLevel) { ctx = null; ctxLevel = 9; }
+    if (!test(ln, ld != null, k)) continue;
+    const own = ld ?? parseDate(ln, yr);
+    out.push({i, k, day: own ?? ctx ?? (d.d ? d.c : d.u), approx: own == null && ctx == null && !d.d, text: ln});
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+const dayHeader = day => `${fmtDay(day)}<small>${WDAY[dayDate(day).getUTCDay()]}</small>`;
+const brandDot = d => { const c = BRAND[d.b] || OTHER_COL; return `<i class="dot${d.g ? ' ring' : ''}" style="background:${c};color:${c}"></i>`; };
+
+function renderResults() {
+  const on = S.searchOn;
+  $('explore').classList.toggle('compact', on); $('smeta').style.display = on ? 'block' : 'none'; $('results').style.display = on ? 'block' : 'none'; $('qx').style.display = S.q ? 'block' : 'none';
+  S.rows = [];
+  if (!on) { $('results').innerHTML = ''; return; }
+  $('scount').textContent = `${S.hits.length} note${S.hits.length === 1 ? '' : 's'} · ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` + (TEXT ? '' : textFailed ? ' · titles only' : ' · loading text…');
+  if (!S.hits.length) { $('results').innerHTML = `<div class="empty">Nothing matches. Every word has to appear in a note; try fewer words.</div>`; return; }
+  let h = '';
+  if (S.sort !== 'time') {
+    const list = S.hits.slice();
+    if (S.sort === 'new') list.sort((a, b) => N[b.i].u - N[a.i].u || b.score - a.score);
+    else if (S.sort === 'link') list.sort((a, b) => deg(b.i) - deg(a.i) || b.score - a.score);
+    S.rows = list.slice(0, 100).map(x => ({i: x.i}));
+    h = S.rows.map((r, k) => { const d = N[r.i]; return `<button class="res" data-k="${k}"><div class="t">${k < 9 ? `<span class="num">${k + 1}</span>` : ''}<span>${markTerms(esc(d.t))}</span></div><div class="m">${brandDot(d)}${esc(d.b)} · ${esc(d.ty.replace(/-/g, ' '))} · ${fmtDay(d.u)} · ${deg(r.i)} link${deg(r.i) === 1 ? '' : 's'}</div><div class="s">${snippet(r.i)}</div></button>`; }).join('');
+    if (S.hits.length > 100) h += `<div class="empty">Showing the first 100 of ${S.hits.length}. Add a word to narrow it down.</div>`;
+  } else {
+    // every matching line, newest first
+    const T = S.Q.terms, ev = [];
+    for (const x of S.hits.slice(0, 250)) {
+      const got = TEXT && T.length ? scanLines(x.i, ln => { const l = ln.toLowerCase(); return T.some(t => l.includes(t)); }, 6) : [];
+      if (got.length) ev.push(...got); else ev.push({i: x.i, k: null, day: N[x.i].d ? N[x.i].c : N[x.i].u, approx: !N[x.i].d, text: ''});
+    }
+    ev.sort((a, b) => b.day - a.day || a.i - b.i || a.k - b.k);
+    S.rows = ev.slice(0, 400).map(e => ({i: e.i, line: e.k}));
+    let last = null;
+    ev.slice(0, 400).forEach((e, k) => {
+      if (e.day !== last) { h += `<div class="dayh">${dayHeader(e.day)}</div>`; last = e.day; }
+      const d = N[e.i];
+      h += `<button class="res" data-k="${k}"><div class="m" style="margin-top:0">${k < 9 ? `<span class="num">${k + 1}</span>` : ''}${brandDot(d)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(d.t)}</span>${e.approx ? '<span title="No date on this line, so it is filed under the day the note was last updated" style="color:var(--faint);flex:none">· undated</span>' : ''}</div><div class="s">${e.text ? markTerms(esc(plainLine(e.text).slice(0, 260))) : '<span style="color:var(--faint)">Title match</span>'}</div></button>`;
+    });
+  }
+  $('results').innerHTML = h; $('results').scrollTop = 0;
+}
+function doSearch(frame = true) {
+  runSearch(); S.searchOn = S.Q.active; S.sel = -1; renderResults();
+  renderPills(); renderLegend(); updateHl();
+  if (frame && S.searchOn && S.hits.length) frameIds(S.hits.slice(0, 60).map(h => h.i));
+}
+function clearSearch(refresh = true) {
+  if (!S.q && !S.searchOn) return;
+  S.q = ''; $('q').value = ''; S.searchOn = false; S.Q = null; S.hits = []; S.hitSet = new Set(); S.markRe = null; S.sel = -1; renderResults(); renderPills(); renderLegend();
+  if (refresh) updateHl();
+}
+function selectRow(k, openText = false) {
+  if (k < 0 || k >= S.rows.length) return;
+  S.sel = k;
+  const r = S.rows[k];
+  document.querySelectorAll('#results .res').forEach(b => b.classList.toggle('sel', +b.dataset.k === k));
+  const el = document.querySelector(`#results .res[data-k="${k}"]`); if (el) el.scrollIntoView({block: 'nearest'});
+  if (openText) S.tab = 'text';
+  focus(r.i, {line: r.line});
+}
+let qTimer = 0;
+$('q').addEventListener('input', e => { S.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(doSearch, 90); });
+$('qx').onclick = () => { clearSearch(); $('q').focus(); };
+$('pills').onclick = e => { const b = e.target.closest('button'); if (b) toggleToken(b.dataset.tok); };
+$('results').onclick = e => { const b = e.target.closest('.res'); if (b) selectRow(+b.dataset.k, S.sort === 'time'); };
+$('sorts').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.sort = b.dataset.s; document.querySelectorAll('#sorts button').forEach(x => x.classList.toggle('on', x === b)); S.sel = -1; renderResults(); refreshLabels(); };
+
+// ---------- the note panel ----------
+function focus(i, o = {}) {
+  const prev = S.focus;
+  S.focus = i;
+  if (o.hist !== false && S.hist[S.hpos] !== i) { S.hist = S.hist.slice(0, S.hpos + 1); S.hist.push(i); S.hpos = S.hist.length - 1; }
+  if (N[i].c > S.tNow && !S.playing) setTime(DAY1);
+  // send a light from the note you were on to the one you are going to; the camera rides along with it
+  if (prev >= 0 && prev !== i && sw[prev]) { const far = sw[i] ? Math.hypot(sx[i] - sx[prev], sy[i] - sy[prev]) : 600; beam = {from: prev, to: i, t: 0, dur: clamp(0.5 + far / 1100, 0.6, 1.25)}; }
+  else arriveT = performance.now() / 1000;
+  updateHl(); renderNote(o.line);
+  zoomToFocus();
+}
+function closeNote(refresh = true) { S.focus = -1; beam = null; $('note').classList.remove('show'); insets(); if (refresh) updateHl(); }
+function go(delta) { const p = S.hpos + delta; if (p < 0 || p >= S.hist.length) return; S.hpos = p; focus(S.hist[p], {hist: false}); }
+function pill(mode, d) { const M = MODES[mode], k = M.key(d); return `<span class="pill"><i class="dot" style="background:${M.col(k)}"></i>${esc(M.label(k))}</span>`; }
+const fileUrl = p => 'file://' + p.split('/').map(encodeURIComponent).join('/');
+function renderNote(line) {
+  const i = S.focus, d = N[i];
+  $('ntitle').textContent = d.t; $('npath').textContent = d.g ? d.f : d.p;
+  $('nb').disabled = S.hpos <= 0; $('nf').disabled = S.hpos >= S.hist.length - 1;
+  const open = d.g ? `<a href="${esc(fileUrl(d.f))}" target="_blank" rel="noopener">Open ${d.g === 2 ? 'folder' : 'file'} ↗</a>` + (d.g === 1 ? `<a href="${esc(fileUrl(d.f.slice(0, d.f.lastIndexOf('/'))))}" target="_blank" rel="noopener">Folder ↗</a>` : '')
+    : `<a href="obsidian://open?vault=${encodeURIComponent(V.vault)}&file=${encodeURIComponent(d.p)}">Open in Obsidian ↗</a>`;
+  $('npills').innerHTML = pill('brand', d) + `<span>${esc(d.ty.replace(/-/g, ' '))}</span>` + (d.s !== 'none' ? pill('status', d) : '') + `<span>updated ${fmtDay(d.u)}</span>` + open;
+  $('nghost').innerHTML = d.g ? `<div class="ghostnote">${d.g === 2 ? 'A folder outside the vault that holds Markdown files.' : 'This file lives outside the vault. It is shown here so you can find and read it; it is not an Obsidian note.'}</div>` : '';
+  $('note').classList.add('show');
+  renderTab(line);
+}
+function renderTab(line) {
+  if (S.focus < 0) return;
+  if (N[S.focus].g === 2 && S.tab !== 'links') S.tab = 'links';
+  document.querySelectorAll('#ntabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab));
+  $('note').classList.toggle('wide', S.tab !== 'links'); insets();
+  const body = $('nbody'), i = S.focus;
+  if (S.tab !== 'links' && !TEXT) { body.innerHTML = `<div class="empty">${textFailed ? 'text.js was not found. Run tools/build_index.py to create it.' : 'Loading note text…'}</div>`; return; }
+  if (S.tab === 'links') body.innerHTML = linksHtml(i);
+  else if (S.tab === 'text') body.innerHTML = `<div class="md">${renderMd(i) || '<p class="dead">This note is empty.</p>'}</div>`;
+  else if (S.tab === 'outline') body.innerHTML = outlineHtml(i);
+  else body.innerHTML = noteTimelineHtml(i);
+  body.scrollTop = 0;
+  if (S.tab === 'text') {
+    let target = null;
+    if (line != null) { for (const el of body.querySelectorAll('[data-l]')) { if (+el.dataset.l <= line) target = el; else break; } }
+    else if (S.searchOn) target = body.querySelector('mark');
+    if (target) { target.scrollIntoView({block: 'center'}); (target.closest('[data-l]') || target).classList.add('flash'); }
+  }
+  updateHint();
+}
+function linksHtml(i) {
+  const d = N[i], list = nbr[i];
+  const parent = d.up >= 0 ? `<dt>Parent</dt><dd><button class="go" data-go="${d.up}">${esc(N[d.up].t)}</button>${d.fu ? ' <span style="color:var(--faint)">(from folder)</span>' : ''}</dd>` : '';
+  return `<dl class="kv">` + (d.s !== 'none' && d.sr && d.sr.toLowerCase() !== STATUS_LABEL[d.s].toLowerCase() ? `<dt>Status</dt><dd>${esc(d.sr)}</dd>` : '') + parent +
+    `<dt>Created</dt><dd>${fmtDay(d.c)}</dd><dt>Words</dt><dd>${d.w.toLocaleString()}</dd><dt>Links</dt><dd>${inDeg[i]} in · ${outDeg[i]} out</dd>` +
+    (kids[i].length ? `<dt>Children</dt><dd>${kids[i].length}</dd>` : '') + `</dl>` +
+    (list.length ? `<div class="eyebrow">Connected notes · ${list.length}</div><div class="nbrs">` + list.map(j => {
+      const num = S.searchOn ? 0 : navIds.indexOf(j) + 1, dir = outs[i].has(j) && ins[i].has(j) ? '↔' : outs[i].has(j) ? '→' : '←';
+      return `<button data-go="${j}" title="${dir === '→' ? 'This note links to it' : dir === '←' ? 'It links to this note' : 'Linked both ways'}"><span class="num${num ? '' : ' off'}">${num || '·'}</span><i>${dir}</i><span class="n">${esc(N[j].t)}</span><em>${inDeg[j]}</em></button>`;
+    }).join('') + `</div>` : `<div class="empty" style="padding-left:0">No links to or from this note.</div>`);
+}
+
+// ---------- markdown reader ----------
+function inline(raw) {
+  const TOK = /(`[^`]+`)|(!?\[\[[^\]]+\]\])|(\[[^\]]+\]\((?:https?|obsidian|file):[^)\s]+\))/g;
+  const plain = t => markTerms(esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/==([^=]+)==/g, '<b>$1</b>').replace(/~~([^~]+)~~/g, '<s>$1</s>'));
+  let out = '', last = 0, x;
+  while ((x = TOK.exec(raw))) {
+    out += plain(raw.slice(last, x.index)); last = TOK.lastIndex;
+    if (x[1]) out += `<code>${esc(x[1].slice(1, -1))}</code>`;
+    else if (x[2]) {
+      const inner = x[2].replace(/^!?\[\[|\]\]$/g, ''), bar = inner.indexOf('|'), label = bar >= 0 ? inner.slice(bar + 1) : inner.split('/').pop(), j = resolve(inner);
+      out += x[2][0] === '!' ? `<span class="dead">[embedded: ${esc(label)}]</span>` : j >= 0 ? `<button class="wl" data-go="${j}">${markTerms(esc(label))}</button>` : `<span class="dead" title="No note with this name yet">${esc(label)}</span>`;
+    } else { const k = x[3].lastIndexOf(']('); out += `<a href="${esc(x[3].slice(k + 2, -1))}" target="_blank" rel="noopener">${markTerms(esc(x[3].slice(1, k)))}</a>`; }
+  }
+  return out + plain(raw.slice(last));
+}
+function renderMd(i) {
+  const L = linesOf(i); let h = '', para = [], paraL = 0, inCode = false, code = [], codeL = 0, table = [];
+  const flushP = () => { if (para.length) { h += `<p data-l="${paraL}">${inline(para.join(' '))}</p>`; para = []; } };
+  const flushT = () => {
+    if (!table.length) return;
+    const rows = table.filter(r => !/^\s*\|?[\s:|-]+\|?\s*$/.test(r[1]));
+    h += `<div class="tw"><table>` + rows.map((r, ri) => `<tr data-l="${r[0]}">` + r[1].replace(/\\\|/g, '\u0001').trim().replace(/^\||\|$/g, '').split('|').map(c => `<${ri ? 'td' : 'th'}>${inline(c.replace(/\u0001/g, '|').trim())}</${ri ? 'td' : 'th'}>`).join('') + '</tr>').join('') + `</table></div>`;
+    table = [];
+  };
+  for (let k = 0; k < L.length; k++) {
+    const ln = L[k]; let x;
+    if (/^\s*```/.test(ln)) { if (inCode) { h += `<pre data-l="${codeL}">${esc(code.join('\n'))}</pre>`; code = []; inCode = false; } else { flushP(); flushT(); inCode = true; codeL = k; } continue; }
+    if (inCode) { code.push(ln); continue; }
+    if (/^\s*\|/.test(ln)) { flushP(); table.push([k, ln]); continue; } else flushT();
+    if (!ln.trim()) { flushP(); continue; }
+    if ((x = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(ln))) { flushP(); h += `<h${x[1].length} data-l="${k}">${inline(x[2])}</h${x[1].length}>`; continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(ln)) { flushP(); h += '<hr>'; continue; }
+    if ((x = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(ln))) {
+      flushP();
+      const indent = Math.min(6, Math.floor(x[1].replace(/\t/g, '  ').length / 2)); let body = x[3], bullet = /\d/.test(x[2]) ? x[2] : '•';
+      const cb = /^\[([ xX])\]\s+(.*)$/.exec(body); if (cb) { bullet = cb[1] === ' ' ? '☐' : '☑'; body = cb[2]; }
+      h += `<div class="li" data-l="${k}" style="margin-left:${indent * 16}px"><span class="bu">${esc(bullet)}</span><span>${inline(body)}</span></div>`; continue;
+    }
+    if ((x = /^\s*>\s?(.*)$/.exec(ln))) { flushP(); h += `<blockquote data-l="${k}">${inline(x[1])}</blockquote>`; continue; }
+    if (!para.length) paraL = k; para.push(ln.trim());
+  }
+  flushP(); flushT(); if (inCode) h += `<pre data-l="${codeL}">${esc(code.join('\n'))}</pre>`;
+  return h;
+}
+
+// ---------- a note as a graph: its headings as branches, the notes each section links to as leaves ----------
+function outlineHtml(i) {
+  const L = linesOf(i), root = {t: N[i].t, level: 0, kids: [], links: [], words: 0, line: 0}, stack = [root];
+  let inCode = false;
+  for (let k = 0; k < L.length; k++) {
+    const ln = L[k];
+    if (/^\s*```/.test(ln)) { inCode = !inCode; continue; }
+    if (inCode) continue;
+    const hd = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(ln);
+    if (hd) {
+      const lv = hd[1].length;
+      while (stack.length > 1 && stack[stack.length - 1].level >= lv) stack.pop();
+      const nd = {t: plainLine(hd[2]) || 'Untitled', level: lv, kids: [], links: [], words: 0, line: k};
+      stack[stack.length - 1].kids.push(nd); stack.push(nd); continue;
+    }
+    const cur = stack[stack.length - 1];
+    cur.words += (ln.match(/\S+/g) || []).length;
+    for (const w of ln.matchAll(/(?<!!)\[\[([^\]]+)\]\]/g)) { const j = resolve(w[1]); if (j >= 0 && j !== i && !cur.links.includes(j)) cur.links.push(j); }
+  }
+  let top = root;
+  if (root.kids.length === 1 && !root.links.length && root.words < 40) { top = root.kids[0]; top.t = N[i].t; }   // a lone H1 is just the title
+  const MAXD = 3, CAP = 8;
+  const fold = s => { for (const k of s.kids) { fold(k); s.words += k.words; for (const j of k.links) if (!s.links.includes(j)) s.links.push(j); } s.kids = []; };
+  const build = (s, depth) => {
+    if (depth >= MAXD) fold(s);
+    const nd = {s, depth, ch: []};
+    for (const j of s.links.slice(0, CAP)) nd.ch.push({leaf: j, depth: depth + 1, ch: []});
+    if (s.links.length > CAP) nd.ch.push({more: s.links.length - CAP, depth: depth + 1, ch: []});
+    for (const k of s.kids) nd.ch.push(build(k, depth + 1));
+    return nd;
+  };
+  const tree = build(top, 0);
+  if (!tree.ch.length) return `<div class="empty" style="padding-left:0">This note has no headings or links to map. Its text is under the Text tab.</div>`;
+  let row = 0, maxD = 0; const ROWH = 21, COL = 200, all = [];
+  const place = nd => { all.push(nd); maxD = Math.max(maxD, nd.depth); if (!nd.ch.length) nd.y = row++; else { nd.ch.forEach(place); nd.y = (nd.ch[0].y + nd.ch[nd.ch.length - 1].y) / 2; } nd.px = 14 + nd.depth * COL; nd.py = 16 + nd.y * ROWH; };
+  place(tree);
+  const cut = (s, k) => s.length > k ? s.slice(0, k - 1) + '…' : s;
+  let svg = '';
+  for (const nd of all) for (const c of nd.ch) { const mx = (nd.px + c.px) / 2; svg += `<path d="M${nd.px},${nd.py}C${mx},${nd.py} ${mx},${c.py} ${c.px},${c.py}"/>`; }
+  for (const nd of all) {
+    if (nd.more) { svg += `<text class="dim" x="${nd.px + 2}" y="${nd.py + 4}">+${nd.more} more links</text>`; continue; }
+    if (nd.leaf != null) {
+      const d = N[nd.leaf], c = BRAND[d.b] || OTHER_COL;
+      svg += `<g class="nd" data-go="${nd.leaf}"><title>${esc(d.t)} — open this note</title><circle cx="${nd.px}" cy="${nd.py}" r="4" fill="${d.g ? 'none' : c}" stroke="${c}" stroke-width="1.5"/><text x="${nd.px + 9}" y="${nd.py + 4}">${esc(cut(d.t, 34))}</text></g>`;
+      continue;
+    }
+    const r = nd.depth ? Math.min(8, 2.5 + Math.sqrt(nd.s.words) / 5) : 6, label = cut(nd.s.t, nd.depth ? 26 : 21), tw = label.length * 6.3;
+    svg += `<g class="nd" data-line="${nd.s.line}"><title>${esc(nd.s.t)} — ${nd.s.words.toLocaleString()} words. Click to read this section.</title><circle cx="${nd.px}" cy="${nd.py}" r="${r.toFixed(1)}" fill="${nd.depth ? '#cfd6e6' : '#ffcf5c'}" fill-opacity="${nd.depth ? 0.75 : 1}"/><text class="${nd.depth ? '' : 'root'}" x="${nd.px + r + 5}" y="${nd.py + 4}">${esc(label)}</text>` +
+      (nd.ch.length ? '' : `<text class="dim" x="${nd.px + r + 9 + tw}" y="${nd.py + 4}">${nd.s.words}w</text>`) + `</g>`;
+  }
+  const w = 14 + maxD * COL + 250, hgt = row * ROWH + 16;
+  const links = new Set(); all.forEach(a => a.leaf != null && links.add(a.leaf));
+  return `<div class="tip" style="margin:0 0 10px">Headings are branches, sized by how much is written under them. Coloured dots are the notes each section links to. Click a heading to read it, or a dot to jump to that note. ${all.filter(a => a.s && a.depth).length} sections · ${links.size} linked notes.</div><div id="omap"><svg width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">${svg}</svg></div>`;
+}
+
+// ---------- a note's timeline: dated entries inside it, plus every dated mention elsewhere ----------
+function noteTimelineHtml(i) {
+  const d = N[i], ev = [{day: d.c, kind: 'created', text: 'This note was created'}];
+  if (d.u !== d.c) ev.push({day: d.u, kind: 'edited', text: 'Last edit to this note'});
+  for (const e of scanLines(i, (ln, dated) => dated, 150)) {
+    let text = e.text;
+    if (/^#{1,6}\s/.test(text) || plainLine(text).length < 22) { const L = linesOf(i); for (let k = e.k + 1; k < Math.min(L.length, e.k + 4); k++) if (L[k].trim() && !/^#{1,6}\s/.test(L[k])) { text += ' — ' + L[k]; break; } }
+    ev.push({day: e.day, kind: 'entry', line: e.k, text});
+  }
+  if (!d.g) {
+    const b = d.p.split('/').pop(), re = new RegExp('\\[\\[(?:[^\\]|]*/)?' + reEsc(b) + '\\s*(?:[|#\\]])', 'i');
+    for (const j of ins[i]) { if (N[j].g === 2) continue; for (const e of scanLines(j, ln => re.test(ln), 3)) ev.push({day: e.day, kind: 'mention', src: j, line: e.k, text: e.text, approx: e.approx}); }
+  }
+  for (const k of kids[i]) ev.push({day: N[k].c, kind: 'new note', src: k, text: 'Added under this note'});
+  ev.sort((a, b) => b.day - a.day || (a.src ?? -1) - (b.src ?? -1));
+  const count = {}; ev.forEach(e => count[e.kind] = (count[e.kind] || 0) + 1);
+  let h = `<div class="tip" style="margin:0 0 12px">Newest first. <b>Entry</b> is a dated line in this note, <b>mention</b> is a line in another note that links here, <b>new note</b> is a note filed under this one. ${count.entry || 0} entries · ${count.mention || 0} mentions · ${count['new note'] || 0} new notes.</div><div class="tl">`, last = null;
+  for (const e of ev.slice(0, 500)) {
+    if (e.day !== last) { h += `<h4>${dayHeader(e.day)}</h4>`; last = e.day; }
+    const tgt = e.src != null ? `data-go="${e.src}"${e.line != null ? ` data-jump="${e.line}"` : ''}` : `data-line="${e.line ?? 0}"`;
+    h += `<button class="ev" ${tgt}><span class="k">${e.kind}</span>${e.src != null ? `<span class="src">${esc(N[e.src].t)}${e.approx ? ' · undated' : ''}</span>` : ''}<span class="tx">${esc(plainLine(e.text).slice(0, 300))}</span></button>`;
+  }
+  return h + '</div>';
+}
+$('nbody').onclick = e => {
+  const g = e.target.closest('[data-go]');
+  if (g) { const jump = g.dataset.jump; if (jump != null) S.tab = 'text'; return focus(+g.dataset.go, {line: jump != null ? +jump : undefined}); }
+  const l = e.target.closest('[data-line]');
+  if (l) { S.tab = 'text'; renderTab(+l.dataset.line); }
+};
+$('ntabs').onclick = e => { const b = e.target.closest('button'); if (b) { S.tab = b.dataset.t; renderTab(); } };
+$('nb').onclick = () => go(-1); $('nf').onclick = () => go(1);
+$('nx').onclick = () => { closeNote(); if (S.searchOn && S.hits.length) frameIds(S.hits.slice(0, 60).map(h => h.i)); };
+
+// ---------- explore panel ----------
+function buildStats() {
+  const fmt = x => x >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : x >= 1e4 ? Math.round(x / 1e3) + 'k' : x.toLocaleString();
+  $('stats').innerHTML =
+    `<div class="stat"><b>${vaultCount}</b><span>notes</span></div>` +
+    `<div class="stat"><b>${fmt(m)}</b><span>links</span></div>` +
+    `<div class="stat"><b>${fmt(V.words)}</b><span>words</span></div>` +
+    `<button class="stat" id="orph" title="Show notes with no links"><b>${orphans.length}</b><span>orphans ›</span></button>` +
+    `<div class="stat" title="Links that point at notes which do not exist yet"><b>${V.dangling}</b><span>dangling</span></div>` +
+    `<button class="stat" id="gho" title="Markdown files outside the vault, from the folders listed in outside_folders.txt"><b>${V.ghosts || 0}</b><span>outside ›</span></button>`;
+  $('orph').onclick = () => toggleToken('is:orphan');
+  $('gho').onclick = () => toggleToken('is:outside');
+}
+const STOP = new Set('the and for with from that this into not are was has have you your but all can will one two new how what when which then than them they its our out use used via per page note notes plan daily brief report jan feb mar apr may jun jul aug sep oct nov dec day v01 v02 v03 readme'.split(' '));
+function buildWords() {
+  const by = {};
+  N.forEach((d, i) => { for (const w of new Set(d.t.toLowerCase().match(/[a-z][a-z0-9]{2,}/g) || [])) if (!STOP.has(w)) (by[w] = by[w] || []).push(i); });
+  const top = Object.keys(by).filter(w => by[w].length >= 6).sort((a, b) => by[b].length - by[a].length).slice(0, 30);
+  $('words').innerHTML = top.map(w => `<button data-w="${w}">${w}<sup>${by[w].length}</sup></button>`).join('');
+  $('words').onclick = e => { const b = e.target.closest('button'); if (b) toggleToken(b.dataset.w); };
+}
+$('modes').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.mode = b.dataset.m; document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x === b));
+  applyColours(); const h = S.hover; S.hover = -2; setHover(h);
+};
+$('legend').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  toggleToken(legendTok(b.dataset.k));
+};
+$('layouts').onclick = e => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.l); };
+
+// ---------- time ----------
+const upto = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const md = lo + hi >> 1; if (arr[md] <= t) lo = md + 1; else hi = md; } return lo; };
+const linkDay = E.map(([a, b]) => Math.max(N[a].c, N[b].c)).sort((a, b) => a - b);
+let dayList = [], lastLabelDay = -1;
+function setTime(t) {
+  S.tNow = clamp(t, DAY0, DAY1);
+  const d = Math.floor(S.tNow);
+  $('slider').value = d; $('date').textContent = fmtDay(d);
+  $('count').textContent = `${upto(dayList, d)} notes · ${upto(linkDay, d).toLocaleString()} links`;
+  if (Math.abs(d - lastLabelDay) >= 3 || d === DAY1) { lastLabelDay = d; refreshLabels(); }
+}
+function toggles() { dayList = N.filter(d => (S.daily || !d.d) && (S.ghosts || !d.g)).map(d => d.c).sort((a, b) => a - b); setTime(S.tNow); refreshLabels(); }
+function setPlaying(on) { S.playing = on; $('play').textContent = on ? '❚❚' : '▶'; if (on && S.tNow >= DAY1) setTime(DAY0); }
+$('slider').min = DAY0; $('slider').max = DAY1;
+$('slider').oninput = e => { setPlaying(false); setTime(+e.target.value); };
+$('play').onclick = () => setPlaying(!S.playing);
+$('daily').onchange = e => { S.daily = e.target.checked; toggles(); };
+$('ghosts').onchange = e => { S.ghosts = e.target.checked; toggles(); };
+
+// ---------- pointer ----------
+let down = null;
+function pick(px, py) {
+  let best = -1, bd = 1e9;
+  const pr = renderer.getPixelRatio();
+  for (let i = 0; i < n; i++) {
+    if (!sw[i] || vis[i] < 0.5) continue;
+    const r = clamp(sizeAttr[i] * uScale.value / sw[i] / pr * 0.24, 9, 12);
+    const d = Math.hypot(sx[i] - px, sy[i] - py) + (S.hl && !S.hl.has(i) ? 5 : 0);   // in-focus notes win ties
+    if (d < r + 5 && d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+canvas.addEventListener('pointermove', e => { if (!down) setHover(pick(e.clientX, e.clientY)); });
+canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!down) return;
+  const moved = Math.hypot(e.clientX - down[0], e.clientY - down[1]); down = null;
+  if (moved > 5) return;
+  const i = pick(e.clientX, e.clientY);
+  if (i >= 0) focus(i); else if (S.focus >= 0) closeNote();
+});
+canvas.addEventListener('pointerleave', () => setHover(-1));
+
+// ---------- keyboard ----------
+function updateHint() {
+  const k = s => `<kbd>${s}</kbd>`;
+  $('hint').innerHTML = S.searchOn
+    ? `${k('↑')}${k('↓')} step through results · ${k('1')}–${k('9')} jump · ${k('Enter')} read · ${k('Esc')} close search`
+    : S.focus >= 0 ? (S.tab === 'links'
+      ? `${k('←')}${k('↑')}${k('→')}${k('↓')} move along links · ${k('1')}–${k('9')} jump to a numbered note · ${k('Enter')} read · ${k('⌫')} back · ${k('Esc')} close`
+      : `${k('↑')}${k('↓')} scroll · ${k('[')}${k(']')} switch tab · ${k('1')}–${k('9')} jump · ${k('⌫')} back · ${k('Esc')} back to links`)
+    : `${k('/')} search · hover a note to see its links · click to open it · drag to move · scroll to zoom`;
+}
+// Arrow keys follow a link: the connected note that lies most nearly in that direction on screen.
+function step(dx, dy) {
+  const f = S.focus; if (f < 0 || !sw[f]) return;
+  let best = -1, bs = 1e9;
+  for (const j of nbr[f]) {
+    if (!sw[j] || !shown(j)) continue;
+    const vx = sx[j] - sx[f], vy = sy[j] - sy[f], len = Math.hypot(vx, vy); if (len < 2) continue;
+    const cos = (vx * dx + vy * dy) / len; if (cos < 0.45) continue;
+    const score = len / (cos * cos); if (score < bs) { bs = score; best = j; }
+  }
+  if (best >= 0) focus(best);
+}
+function escape() {
+  if (S.focus >= 0 && S.tab !== 'links') { S.tab = 'links'; renderTab(); refreshLabels(); }
+  else if (S.searchOn) { clearSearch(); if (S.focus < 0) flyHome(); }
+  else if (S.focus >= 0) { closeNote(); flyHome(); }
+  else flyHome();
+}
+$('q').addEventListener('keydown', e => {
+  e.stopPropagation();
+  const fresh = () => { clearTimeout(qTimer); if (S.q !== e.target.value || (!S.searchOn && e.target.value.trim())) { S.q = e.target.value; doSearch(); } };
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); fresh(); selectRow(clamp(S.sel + (e.key === 'ArrowDown' ? 1 : -1), 0, S.rows.length - 1)); }
+  else if (e.key === 'Enter') { fresh(); if (S.rows.length) { selectRow(Math.max(0, S.sel)); e.target.blur(); } }
+  else if (e.key === 'Escape') { if (e.target.value) clearSearch(); else e.target.blur(); }
+});
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey) { if (e.key.toLowerCase() === 'k') { e.preventDefault(); $('q').focus(); $('q').select(); } return; }
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  const key = e.key;
+  if (key === '/') { e.preventDefault(); $('q').focus(); $('q').select(); return; }
+  if (key === 'Escape') return escape();
+  if (key >= '1' && key <= '9') {
+    const k = +key - 1;
+    if (k >= navIds.length) return;
+    if (S.searchOn) selectRow(S.rows.findIndex(r => r.i === navIds[k])); else focus(navIds[k]);
+    return;
+  }
+  if (key === 'Backspace' || (e.altKey && key === 'ArrowLeft')) { e.preventDefault(); return go(-1); }
+  if (e.altKey && key === 'ArrowRight') { e.preventDefault(); return go(1); }
+  if (key === 'Enter' && S.focus >= 0) { S.tab = S.tab === 'links' ? 'text' : 'links'; renderTab(); refreshLabels(); return; }
+  if ((key === '[' || key === ']') && S.focus >= 0) { const T = ['links', 'text', 'outline', 'timeline']; S.tab = T[(T.indexOf(S.tab) + (key === ']' ? 1 : 3)) % 4]; renderTab(); return; }
+  const arrow = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[key];
+  if (!arrow) return;
+  e.preventDefault();
+  if (S.searchOn && S.rows.length && arrow[1]) return selectRow(clamp(S.sel + arrow[1], 0, S.rows.length - 1));
+  if (S.focus >= 0 && S.tab !== 'links' && arrow[1]) return $('nbody').scrollBy({top: arrow[1] * 140, behavior: 'smooth'});
+  step(arrow[0], arrow[1]);
+});
+
+function resize() {
+  W = innerWidth; H = innerHeight;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H; appliedDx = viewDx; insets();
+  camera.setViewOffset(W, H, -viewDx, 0, W, H);
+  pMat.uniforms.uMax.value = 46 * renderer.getPixelRatio();   // stops close-up notes turning into blobs
+  uScale.value = H * renderer.getPixelRatio() / (2 * TANV);
+}
+addEventListener('resize', resize);
+
+// ---------- frame loop ----------
+const nodeV = new THREE.Vector3(), dirV = new THREE.Vector3(), headV = new THREE.Vector3();
+let last = performance.now(), sizeMul = 1, dof = 0;
+const SIZE = {map: 1.0, galaxy: 1.15, timeline: 0.7, helix: 0.7, folders: 0.62}, IDLE = {map: 0.075, galaxy: 0.085, timeline: 0.012, helix: 0.05, folders: 0};
+const ease = u => u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const flat = is2D(), t = now / 1000;
+  if (S.playing) { setTime(S.tNow + (DAY1 - DAY0) / 26 * dt); if (S.tNow >= DAY1) setPlaying(false); }
+  const sim = S.layout === 'map' ? simMap : S.layout === 'galaxy' ? simGal : null;
+  if (sim && sim.left > 0) {
+    for (let k = 0; k < 3 && sim.left > 0; k++) sim.tick();
+    if (autoFit && S.focus < 0 && !S.hl && sim.left % 15 === 0) flyHome();
+  }
+  const tgt = layoutArr();
+  const kp = 1 - Math.exp(-dt * 4.5), kv = 1 - Math.exp(-dt * 5.5);
+  for (let i = 0; i < n * 3; i++) pos[i] += (tgt[i] - pos[i]) * kp;
+
+  // the travelling light, and where its head is right now
+  let riding = false;
+  if (beam) {
+    beam.t += dt / beam.dur;
+    const u = ease(Math.min(1, beam.t)), a = beam.from * 3, b = beam.to * 3, fade = beam.t < 1 ? 1 : Math.max(0, 1 - (beam.t - 1) * 3.5);
+    for (let k = 0; k < TRAIL; k++) {
+      const uk = Math.max(0, u - k * 0.022);
+      for (let c = 0; c < 3; c++) bPos[k * 3 + c] = pos[a + c] + (pos[b + c] - pos[a + c]) * uk;
+      bA[k] = Math.pow(1 - k / TRAIL, 1.6) * fade * (uk > 0 ? 1 : 0);
+    }
+    headV.fromArray(bPos, 0);
+    for (let c = 0; c < 3; c++) { blPos[c] = pos[a + c]; blPos[3 + c] = bPos[c]; }
+    blCol.set([0.25 * fade, 0.2 * fade, 0.1 * fade, 1.0 * fade, 0.82 * fade, 0.45 * fade]);
+    bGeo.attributes.position.needsUpdate = bGeo.attributes.a.needsUpdate = blGeo.attributes.position.needsUpdate = blGeo.attributes.color.needsUpdate = true;
+    if (beam.t >= 1 && !beam.landed) { beam.landed = true; arriveT = t; }
+    riding = beam.t < 1;
+    if (beam.t > 1.3) beam = null;
+  }
+  beamPts.visible = beamLine.visible = !!beam;
+
+  const hl = S.hl, hs = hov.set, pulse = 1 + Math.sin(t * 3) * 0.08, arrive = 1.1 * Math.exp(-Math.max(0, t - arriveT) * 3.5);
+  sizeMul += (SIZE[S.layout] - sizeMul) * kv;
+  const blurBase = flat ? 0.9 : 0.5;
+  for (let i = 0; i < n; i++) {
+    const d = N[i], inF = !hl || hl.has(i) || (hs !== null && hs.has(i));
+    vis[i] += ((shown(i) ? 1 : 0) - vis[i]) * kv;
+    hla[i] += ((inF ? 1 : 0) - hla[i]) * kv;
+    const born = S.playing ? Math.max(0, 1 - (S.tNow - d.c) / 5) : 0;   // new notes flash during the replay
+    sizeAttr[i] = base[i] * sizeMul * vis[i] * (1 + born * 1.2) * (i === S.focus ? 1.5 * pulse + (riding ? 0 : arrive) : i === S.hover ? 1.3 : 1);
+    blurAttr[i] = (1 - hla[i]) * blurBase;
+    alphaAttr[i] = Math.min(1, (rec[i] + born) * (0.5 + 0.5 * hla[i])) * vis[i] * (d.g ? 0.85 : 1);
+  }
+  const idle = hl ? 0.01 : IDLE[S.layout];
+  for (let e = 0; e < m; e++) {
+    const a = E[e][0], b = E[e][1], a3 = a * 3, b3 = b * 3, o = e * 6, hv = eHov[e];
+    ePos[o] = pos[a3]; ePos[o + 1] = pos[a3 + 1]; ePos[o + 2] = pos[a3 + 2];
+    ePos[o + 3] = pos[b3]; ePos[o + 4] = pos[b3 + 1]; ePos[o + 5] = pos[b3 + 2];
+    const vv = vis[a] * vis[b];
+    if (hv === 2) { const w = vv * 0.85; eCol[o] = eCol[o + 3] = w; eCol[o + 1] = eCol[o + 4] = w * 0.81; eCol[o + 2] = eCol[o + 5] = w * 0.36; continue; }   // leaves the group: accent
+    const w = vv * (hv === 1 ? 0.6 : hl && eHot[e] ? 0.5 : idle);
+    eCol[o] = colAttr[a3] * w; eCol[o + 1] = colAttr[a3 + 1] * w; eCol[o + 2] = colAttr[a3 + 2] * w;
+    eCol[o + 3] = colAttr[b3] * w; eCol[o + 4] = colAttr[b3 + 1] * w; eCol[o + 5] = colAttr[b3 + 2] * w;
+  }
+  for (const k of ['position', 'size', 'alpha', 'blur']) pGeo.attributes[k].needsUpdate = true;
+  eGeo.attributes.position.needsUpdate = eGeo.attributes.color.needsUpdate = true;
+
+  // camera: glide to a framing, or travel with the light and settle on the focused note
+  const kc = 1 - Math.exp(-dt * 3.2), kf = 1 - Math.exp(-dt * (riding ? 4.5 : 2.6));
+  if (cam.active) {
+    camera.position.lerp(cam.pos, kc); controls.target.lerp(cam.tgt, kc);
+    if (camera.position.distanceTo(cam.pos) < 1.5) cam.active = false;
+  } else if (S.focus >= 0 && cam.follow) {
+    if (riding) nodeV.copy(headV); else nodeV.fromArray(pos, S.focus * 3);
+    dirV.subVectors(nodeV, controls.target).multiplyScalar(kf);
+    controls.target.add(dirV); camera.position.add(dirV);
+    if (cam.zoom) {
+      dirV.subVectors(camera.position, controls.target);
+      const len = dirV.length(), want = len + (cam.zoom - len) * kc * 0.7;
+      camera.position.copy(controls.target).addScaledVector(dirV, want / len);
+      if (Math.abs(len - cam.zoom) < 1) cam.zoom = 0;
+    }
+  }
+  if (flat && !cam.active) { camera.position.x += (controls.target.x - camera.position.x) * kc; camera.position.y += (controls.target.y - camera.position.y) * kc; }   // keep the flat views square-on
+  viewDx += (goalDx - viewDx) * kc;
+  if (Math.abs(viewDx - appliedDx) > 0.5) { camera.setViewOffset(W, H, -viewDx, 0, W, H); appliedDx = viewDx; }
+  dof += ((hl && !flat ? 1 : 0) - dof) * kv;
+  pMat.uniforms.uDof.value = dof; pMat.uniforms.uFocus.value = camera.position.distanceTo(controls.target);
+  controls.autoRotate = !flat && $('spin').checked && S.focus < 0 && !cam.active && !S.searchOn;
+  controls.update();
+  camera.updateMatrixWorld();
+  project(); drawLabels();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+buildStats(); buildWords(); applyColours(); resize(); toggles(); setLayout('map'); if (START !== 'map') setLayout(START); updateHl();
+camera.position.copy(cam.pos); controls.target.copy(cam.tgt);
+
+// ---------- refresh ----------
+// Three ways this page runs:
+//   local server (tools/serve.py): the button asks the server to read the vault again; it also does so on a timer
+//   Mac app (platforms/mac): the button asks the app, which does the same
+//   plain file: nothing can run the indexer, so the button only reloads the page
+const APP = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sbg;
+let SERVER = false, seenSync = null;
+const api = (path, post) => fetch(path, post ? {method: 'POST', headers: {'X-LOV': '1'}} : {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+let lastInput = performance.now(), wantReload = false;
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = performance.now(); }, {passive: true, capture: true});
+function reloadNow() {
+  try {
+    sessionStorage.setItem('sbg-restore', JSON.stringify({layout: S.layout, mode: S.mode, q: S.q, sort: S.sort, tab: S.tab, focus: S.focus >= 0 ? N[S.focus].p : null,
+      daily: S.daily, ghosts: S.ghosts, cam: [...camera.position.toArray(), ...controls.target.toArray()]}));
+  } catch (e) {}
+  location.reload();
+}
+$('synclbl').textContent = APP ? (window.__sbgLast ? 'Synced ' + window.__sbgLast : 'Refresh') : 'Reload';
+if (!APP) $('sync').title = 'Reload the page. Start tools/serve.py to have this button read the vault again.';
+$('sync').onclick = async () => {
+  if ($('sync').classList.contains('new')) return reloadNow();
+  if (APP) { wantReload = true; $('sync').classList.add('busy'); $('synclbl').textContent = 'Syncing…'; APP.postMessage('refresh'); return; }
+  if (!SERVER) return reloadNow();
+  wantReload = true; window.__sbgSyncing();
+  try { const r = await api('/api/refresh', true); seenSync = r.at; window.__sbgSynced(r); }
+  catch (e) { window.__sbgSynced({ok: false, msg: 'The local server did not answer. Is tools/serve.py still running?'}); }
+};
+window.__sbgSyncing = () => { $('sync').classList.add('busy'); $('synclbl').textContent = 'Syncing…'; };
+window.__sbgSynced = async r => {
+  $('sync').classList.remove('busy');
+  if (!r.ok) { wantReload = false; $('synclbl').textContent = 'Sync failed'; $('sync').title = r.msg || 'The export did not finish.'; return; }
+  $('sync').title = 'Read the vault again now. Last read ' + r.at + '.';
+  let changed = true;
+  try { const mm = /"rev":"([^"]+)"/.exec((await (await fetch('data.js', {cache: 'no-store'})).text()).slice(0, 200)); changed = !mm || mm[1] !== V.rev; } catch (e) {}
+  if (!changed) { wantReload = false; $('synclbl').textContent = 'Synced ' + r.at; return; }
+  // The vault changed. Load it at once if you asked, or if you are away; otherwise wait for a click, so nothing moves under your hands.
+  if (wantReload || document.hidden || performance.now() - lastInput > 60000) return reloadNow();
+  $('sync').classList.add('new'); $('synclbl').textContent = 'Vault changed · load';
+};
+{
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem('sbg-restore')); sessionStorage.removeItem('sbg-restore'); } catch (e) {}
+  if (st) {
+    if (MODES[st.mode]) { S.mode = st.mode; document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === st.mode)); applyColours(); }
+    $('daily').checked = S.daily = !!st.daily; $('ghosts').checked = S.ghosts = !!st.ghosts; toggles();
+    if (st.sort) { S.sort = st.sort; document.querySelectorAll('#sorts button').forEach(x => x.classList.toggle('on', x.dataset.s === st.sort)); }
+    if (st.layout && st.layout !== S.layout && VIEWS.includes(st.layout)) setLayout(st.layout);
+    if (st.q) { $('q').value = S.q = st.q; doSearch(false); }
+    const fi = st.focus ? N.findIndex(d => d.p === st.focus) : -1;
+    if (fi >= 0) { focus(fi); if (st.tab) { S.tab = st.tab; renderTab(); } }
+    if (st.cam && st.cam.length === 6) { autoFit = false; cam.active = false; cam.zoom = 0; camera.position.fromArray(st.cam, 0); controls.target.fromArray(st.cam, 3); }
+  }
+}
+// ---------- local server: status, timed sync, updates ----------
+function showUpdate(u) {
+  if (!u || !u.available) { $('upd').hidden = true; return; }
+  $('upd').hidden = false; $('upd').textContent = 'Update' + (u.latest ? ' ' + u.latest : '') + ' available';
+  $('updtxt').textContent = (u.latest ? 'Version ' + u.latest + ' is out' : 'A newer build is out') + ' on the ' + u.channel + ' channel.\n\n' + (u.notes || '') +
+    '\n\nYour vault, your config.json and anything in custom/ are not touched by an update.';
+}
+$('upd').onclick = () => { $('updbox').hidden = !$('updbox').hidden; };
+$('updno').onclick = () => { $('updbox').hidden = true; };
+$('updgo').onclick = async () => {
+  $('updgo').disabled = true; $('updgo').textContent = 'Updating…';
+  let r; try { r = await api('/api/update', true); } catch (e) { r = {ok: false, msg: 'The local server did not answer.'}; }
+  if (!r.ok) { $('updgo').disabled = false; $('updgo').textContent = 'Try again'; $('updtxt').textContent = 'The update did not go through:\n' + r.msg + '\n\nYou can also ask your Claude session: "update the visualizer".'; return; }
+  $('updtxt').textContent = r.msg + '\nRestarting…';
+  const wait = () => api('/api/status').then(reloadNow, () => setTimeout(wait, 700)); setTimeout(wait, 1500);
+};
+function onStatus(s) {
+  SERVER = true;
+  $('ver').textContent = 'v' + s.version + (s.channel === 'release' ? '' : ' · ' + s.channel);
+  $('sync').title = 'Read the vault again now.' + (s.sync_minutes ? ' It is also read every ' + s.sync_minutes + ' min.' : '');
+  showUpdate(s.update);
+  if (seenSync === null) { seenSync = s.last_sync; if (s.last_sync) $('synclbl').textContent = (s.sync_ok ? 'Synced ' : 'Sync failed ') + s.last_sync; else $('synclbl').textContent = 'Refresh'; if (s.rev && s.rev !== V.rev) window.__sbgSynced({ok: true, at: s.last_sync}); }
+  else if (s.last_sync !== seenSync) { seenSync = s.last_sync; window.__sbgSynced({ok: s.sync_ok, at: s.last_sync, msg: s.sync_msg}); }
+}
+if (!APP && location.protocol.startsWith('http')) {
+  const poll = () => api('/api/status').then(onStatus).catch(() => {});
+  poll(); setInterval(poll, 60000);
+}
+if (CFG.version && !$('ver').textContent) $('ver').textContent = 'v' + CFG.version;
+// First-draft note, shown until dismissed.
+try {
+  if (!localStorage.getItem('lov-draft')) { $('draft').hidden = false; $('drafttxt').textContent = CFG.version ? 'This is version ' + CFG.version + '.' : ''; }
+  $('draftx').onclick = () => { $('draft').hidden = true; try { localStorage.setItem('lov-draft', '1'); } catch (e) {} };
+} catch (e) {}
+// Personal additions live in custom/ (never touched by updates): custom.css restyles, custom.js can use window.__graph.
+if (CFG.custom && CFG.custom.css) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'custom/custom.css'; document.head.appendChild(l); }
+window.__graph = {S, N, hov, focus, setLayout, setTime, setPlaying, setHover, camera, controls, search: q => { $('q').value = S.q = q; doSearch(); }, selectRow, beam: () => beam};
+requestAnimationFrame(frame);
+if (CFG.custom && CFG.custom.js) { const c = document.createElement('script'); c.src = 'custom/custom.js'; document.head.appendChild(c); }
+</script>
+</body>
+</html>

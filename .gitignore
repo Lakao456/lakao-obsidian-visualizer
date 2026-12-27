@@ -1,0 +1,10 @@
+# Yours, never committed: your settings, your index (it holds your notes' text), your additions
+config.json
+data/
+custom/
+# Build output and noise
+platforms/mac/build/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/

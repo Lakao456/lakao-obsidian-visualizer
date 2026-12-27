@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""End-to-end checks on the made-up sample vault. Standard library only.
+
+    python3 tests/smoke_test.py
+
+Covers the indexer (groups, tags, daily notes, ignore, full_text, a stable rev),
+the local server (page, index, status, refresh, the local-only guards) and the
+small helpers. Exits non-zero on the first failure.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import build_index  # noqa: E402
+import update  # noqa: E402
+
+VAULT = os.path.join(ROOT, "sample-vault")
+done = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        print("FAIL  %s  %s" % (name, detail))
+        sys.exit(1)
+    done.append(name)
+    print("ok    " + name)
+
+
+def write_config(folder, **extra):
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "config.json")
+    cfg = dict({"vault": VAULT, "data_dir": os.path.join(folder, "data"), "check_updates": False}, **extra)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh)
+    return path
+
+
+def load_js(path, prefix):
+    text = open(path, encoding="utf-8").read().strip()
+    assert text.startswith(prefix) and text.endswith(";"), path
+    return json.loads(text[len(prefix):-1])
+
+
+def index(folder, **extra):
+    cfg = build_index.load_config(write_config(folder, **extra))
+    summary = build_index.build(cfg, log=lambda *_: None)
+    data = load_js(os.path.join(cfg["data_dir"], "data.js"), "window.VAULT=")
+    text = load_js(os.path.join(cfg["data_dir"], "text.js"), "window.VAULT_TEXT=")
+    return summary, data, text
+
+
+def test_indexer(tmp):
+    summary, data, text = index(os.path.join(tmp, "a"))
+    nodes = {n["t"]: n for n in data["nodes"]}
+    check("indexes every note", len(data["nodes"]) == 19 and len(text) == 19, len(data["nodes"]))
+    check("paths use forward slashes", all("\\" not in n["p"] for n in data["nodes"]))
+    check("top-level folders become groups", nodes["Balcony Garden"]["b"] == "Projects" and nodes["Home"]["b"] == "Other")
+    check("group table lists Other last", data["cfg"]["groups"][-1]["name"] == "Other")
+    check("inline tag list", nodes["Balcony Garden"]["ts"] == ["garden", "home"], nodes["Balcony Garden"]["ts"])
+    check("multi-line tag list", nodes["Watering Notes"]["ts"] == ["garden", "how-to"], nodes["Watering Notes"]["ts"])
+    check("date-named notes are daily", sum(n["d"] for n in data["nodes"]) == 3)
+    check("status buckets", nodes["Balcony Garden"]["s"] == "active" and nodes["Kitchen Shelves"]["s"] == "hold"
+          and nodes["Microphone Shortlist"]["s"] == "done")
+    check("created date from frontmatter", nodes["Balcony Garden"]["c"] == build_index.parse_date("2026-03-02"))
+    ids = {n["t"]: i for i, n in enumerate(data["nodes"])}
+    check("parent link resolved", data["nodes"][nodes["Seed Log"]["up"]]["t"] == "Balcony Garden")
+    check("wikilink became a link", [ids["Balcony Garden"], ids["Seed Log"], 1] in data["links"])
+    check("missing target counted", data["dangling"] == 1)
+    check("note text indexed", "drip line" in text[ids["Watering Notes"]])
+    check("default views", data["cfg"]["views"] == ["map", "folders", "timeline"])
+
+    again = index(os.path.join(tmp, "a"))[0]
+    check("rev is stable when nothing changed", again["rev"] == summary["rev"])
+
+    _, data, text = index(os.path.join(tmp, "b"), ignore=["Templates"], full_text=False, group_label="Area",
+                          views=["map", "galaxy", "nonsense"],
+                          groups=[{"name": "Making", "path": "Projects", "color": "#123456"},
+                                  {"name": "Garden", "path": "projects/seed log"}, {"name": "Books"}],
+                          group_field="type", group_aliases={"book": "Books"},
+                          outside_folders=[{"path": os.path.join(ROOT, "docs"), "group": "Making"}])
+    nodes = {n["t"]: n for n in data["nodes"]}
+    check("ignore leaves a folder out", "Project Template" not in nodes)
+    check("full_text off keeps note text out", all(t == "" for t in text))
+    check("group rule by folder", nodes["Balcony Garden"]["b"] == "Making")
+    check("group by frontmatter field and alias", nodes["The Power Broker"]["b"] == "Books")
+    check("group colour and label passed to the page", data["cfg"]["groupLabel"] == "Area"
+          and {"name": "Making", "color": "#123456"} in data["cfg"]["groups"])
+    check("unknown views dropped", data["cfg"]["views"] == ["map", "galaxy"])
+    check("outside folder files become ghosts", data["ghosts"] >= 2 and nodes["CONFIG"]["g"] == 1 and nodes["CONFIG"]["b"] == "Making")
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def get(url, post=False, headers=None):
+    req = urllib.request.Request(url, data=b"" if post else None, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_server(tmp):
+    folder = os.path.join(tmp, "s")
+    port = free_port()
+    proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "serve.py"), "--config", write_config(folder),
+                             "--port", str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    base = "http://127.0.0.1:%d" % port
+    try:
+        status = None
+        for _ in range(60):
+            try:
+                status = json.loads(get(base + "/api/status")[1])
+                break
+            except (urllib.error.URLError, OSError, ValueError):
+                time.sleep(0.25)
+        check("server starts and reports status", status is not None and status["sync_ok"] and status["notes"] == 19, status)
+        check("status carries the version", status["version"] == open(os.path.join(ROOT, "VERSION")).read().strip())
+        code, page = get(base + "/")
+        check("serves the page", code == 200 and b'id="sync"' in page)
+        check("serves the index", get(base + "/data.js")[1].startswith(b"window.VAULT=") and get(base + "/text.js")[0] == 200)
+        check("serves vendored three.js", get(base + "/vendor/three/build/three.module.js")[0] == 200)
+        check("refresh needs the local header", get(base + "/api/refresh", post=True)[0] == 403)
+        code, body = get(base + "/api/refresh", post=True, headers={"X-LOV": "1"})
+        check("refresh re-reads the vault", code == 200 and json.loads(body)["ok"] and json.loads(body)["rev"] == status["rev"])
+        check("refuses a foreign Host header", get(base + "/api/status", headers={"Host": "evil.example"})[0] == 403)
+        check("no path escape", get(base + "/..%2f..%2fREADME.md")[0] == 404 and get(base + "/custom/../config.json")[0] == 404)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def test_helpers():
+    page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+    check("page loads nothing from the internet", "https://cdn" not in page and "http://" not in page.replace("http://www.w3.org", ""))
+    notes = update.top_of_changelog("# Changelog\n\nintro\n\n## 9.9.9 — new\n\n- one\n- two\n\n## 0.1.0\n\n- old\n")
+    check("update notes are the newest changelog section", notes.startswith("9.9.9") and "two" in notes and "old" not in notes)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "autostart.py"), "install", "--dry-run"],
+                       capture_output=True, text=True)
+    check("autostart dry run prints its file", r.returncode == 0 and "serve.py" in r.stdout, r.stderr)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "inspect_vault.py"), VAULT], capture_output=True, text=True,
+                       encoding="utf-8")
+    check("vault inspector", r.returncode == 0 and json.loads(r.stdout)["notes"] == 19, r.stderr)
+    example = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
+    check("example config only uses known settings", set(example) <= set(build_index.DEFAULTS), set(example) - set(build_index.DEFAULTS))
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        test_indexer(tmp)
+        test_server(tmp)
+        test_helpers()
+    print("\nAll %d checks passed." % len(done))
+
+
+if __name__ == "__main__":
+    main()

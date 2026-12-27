@@ -1,0 +1,13 @@
+# Changelog
+
+The newest section is shown in the page's update prompt.
+
+## 0.1.0 — first draft
+
+- Map, Folders and Timeline views, plus optional Galaxy 3D and Helix 3D.
+- Search across every note with clickable filters: group, type, status, tag, folder.
+- Note reader: links, text, outline map, timeline.
+- Local server with a Refresh button and timed sync.
+- Settings in `config.json`; personal styling and scripts in `custom/`.
+- Update prompt in the page, with release and dev channels.
+- Optional start at login on macOS, Windows and Linux; optional native Mac window.

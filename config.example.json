@@ -1,0 +1,13 @@
+{
+  "vault": "~/Documents/My Vault",
+  "title": "",
+  "sync_minutes": 60,
+  "channel": "release",
+  "views": ["map", "folders", "timeline"],
+  "default_view": "map",
+  "full_text": true,
+  "group_label": "Group",
+  "groups": [],
+  "ignore": ["Templates"],
+  "outside_folders": []
+}
