@@ -14,6 +14,8 @@
 | `check_updates` | `true` | `false` stops the server contacting GitHub at all |
 | `port` | `8765` | The page is served at `http://127.0.0.1:<port>/` |
 | `data_dir` | `data/` in the repository | Where the index is written |
+| `live` | `true` | The Live panel: which notes the Claude Code sessions on this machine read, write and find. `false` removes the button and never reads the session logs |
+| `live_dir` | `~/.claude/projects` | Where Claude Code keeps its session logs |
 | `ignore` | `[]` | Folders, relative to the vault, to leave out. Folders starting with `.` are always left out |
 
 ## Groups

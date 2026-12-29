@@ -9,7 +9,7 @@ TMP="${TMPDIR:-/tmp}/lov-build"
 rm -rf "$APP" "$TMP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/tools" "$TMP/icon.iconset" "$TMP/mc"
 
 cp -R "$SRC/web" "$APP/Contents/Resources/web"
-cp "$SRC/tools/build_index.py" "$APP/Contents/Resources/tools/"
+cp "$SRC/tools/build_index.py" "$SRC/tools/live.py" "$APP/Contents/Resources/tools/"
 cp "$SRC/VERSION" "$APP/Contents/Resources/"
 
 swiftc -O -module-cache-path "$TMP/mc" -o "$TMP/make_icon" make_icon.swift

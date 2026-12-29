@@ -41,7 +41,14 @@ To try it without your own notes: `python3 tools/build_index.py --vault sample-v
 | `python3 tools/build_index.py` | Only rebuild the index |
 | `python3 tools/inspect_vault.py <vault>` | Describe a vault, to help write its settings |
 | `python3 tools/autostart.py install` | Start the server whenever you log in (`remove` undoes it) |
+| `python3 tools/live.py` | Print what the running Claude Code sessions touched lately |
 | `python3 tools/update.py` | Check for an update (`--apply` installs it) |
+
+## Live view
+
+If you use Claude Code on the same machine, the **Live** button shows what its sessions are doing to your notes as it happens: one tab per session, a feed of what was read, written or found by a search, and a ring on each of those notes in the graph (amber = written, blue = read, violet = found).
+
+It costs no tokens. Claude Code already keeps a log of every session on disk; the visualizer reads those logs, and only while the Live panel is open. Nothing is added to any conversation, and it keeps tool names and file paths only, never what was said. Set `"live": false` in `config.json` to remove it.
 
 ## Settings
 

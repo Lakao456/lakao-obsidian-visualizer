@@ -154,6 +154,7 @@ def test_server(tmp):
         check("serves the page", code == 200 and b'id="sync"' in page)
         check("another site's script cannot read the index", get(base + "/data.js", cookie=False)[0] == 403
               and get(base + "/text.js", cookie=False)[0] == 403 and get(base + "/api/status", cookie=False)[0] == 403
+              and get(base + "/api/live", cookie=False)[0] == 403
               and get(base + "/data.js", headers={"Sec-Fetch-Site": "cross-site"})[0] == 403)
         check("refresh refused without the session cookie", get(base + "/api/refresh", post=True, headers={"X-LOV": "1"}, cookie=False)[0] == 403)
         check("serves the index", get(base + "/data.js")[1].startswith(b"window.VAULT=") and get(base + "/text.js")[0] == 200)
@@ -186,9 +187,60 @@ def test_helpers():
     check("example config only uses known settings", set(example) <= set(build_index.DEFAULTS), set(example) - set(build_index.DEFAULTS))
 
 
+def test_live(tmp):
+    import datetime
+    import live
+    logs = os.path.join(tmp, "claude", "projects", "-some-project")
+    os.makedirs(os.path.join(logs, "abc123", "subagents"))
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    note = os.path.join(VAULT, "Projects", "Balcony Garden.md")
+
+    def line(kind, content, **extra):
+        return json.dumps(dict({"type": kind, "timestamp": now, "cwd": VAULT, "sessionId": "abc123",
+                                "message": {"role": kind, "content": content}}, **extra)) + "\n"
+    with open(os.path.join(logs, "abc123.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(line("user", "Tidy the <b>garden</b> notes"))
+        fh.write(json.dumps({"type": "ai-title", "aiTitle": "Garden tidy", "sessionId": "abc123"}) + "\n")
+        fh.write(line("assistant", [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": note}}]))
+        fh.write(line("assistant", [{"type": "tool_use", "id": "t2", "name": "Grep", "input": {"pattern": "drip", "path": VAULT}}]))
+        fh.write(line("user", [{"type": "tool_result", "tool_use_id": "t2", "content": "Projects/Watering Notes.md\nHome.md:3: drip"}]))
+        fh.write(line("assistant", [{"type": "tool_use", "id": "t3", "name": "Edit", "input": {"file_path": "Projects/Seed Log.md"}}]))
+        fh.write(line("assistant", [{"type": "tool_use", "id": "t4", "name": "Bash",
+                                     "input": {"command": "cat " + os.path.join(VAULT, "Areas", "Health.md").replace(" ", "\\ ")}}]))
+        # the same call repeated in a bookkeeping line must not count twice
+        fh.write(json.dumps({"type": "api-request", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Read",
+                                                                             "input": {"file_path": note}}]}}) + "\n")
+        fh.write('{"type": "assistant", "half written')
+    with open(os.path.join(logs, "abc123", "subagents", "helper.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(line("assistant", [{"type": "tool_use", "id": "s1", "name": "Write",
+                                     "input": {"file_path": os.path.join(VAULT, "Reference", "Reading List.md")}}], isSidechain=True))
+    cfg = build_index.load_config(write_config(os.path.join(tmp, "live"), live_dir=os.path.join(tmp, "claude", "projects")))
+    watcher = live.Live()
+    r = watcher.poll(cfg)
+    got = [(e["k"], e["c"][0] if e["c"] else "") for e in r["events"]]
+    check("live view lists the session by its title", r["ok"] and len(r["sessions"]) == 1 and r["sessions"][0]["name"] == "Garden tidy"
+          and r["sessions"][0]["active"], r)
+    check("live view: read, found, written, named in a command, and by a helper",
+          sorted(got) == sorted([("r", "Projects/Balcony Garden"), ("f", "Projects/Watering Notes"), ("f", "Home"),
+                                 ("w", "Projects/Seed Log"), ("f", "Areas/Health"), ("w", "Reference/Reading List")]), got)
+    again = watcher.poll(cfg, r["seq"], r["epoch"])
+    check("live view sends each event once", again["events"] == [] and again["seq"] == r["seq"])
+    with open(os.path.join(logs, "abc123.jsonl"), "a", encoding="utf-8") as fh:
+        fh.write('"}\n' + line("assistant", [{"type": "tool_use", "id": "t9", "name": "Write", "input": {"file_path": note}}]))
+    more = watcher.poll(cfg, r["seq"], r["epoch"])
+    check("live view picks up new lines only", [(e["k"], e["c"]) for e in more["events"]] == [("w", ["Projects/Balcony Garden"])], more["events"])
+    off = live.Live().poll(dict(cfg, live=False))
+    gone = live.Live().poll(dict(cfg, live_dir=os.path.join(tmp, "nowhere")))
+    check("live view can be turned off, and says so when there are no logs", not off["ok"] and not gone["ok"])
+    r2 = live.poll_with_state(cfg)
+    r3 = live.poll_with_state(cfg, r2["seq"], r2["epoch"])
+    check("live view keeps its place between separate runs", len(r2["events"]) == 7 and r3["events"] == [] and r3["epoch"] == r2["epoch"])
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_indexer(tmp)
+        test_live(tmp)
         test_server(tmp)
         test_helpers()
     print("\nAll %d checks passed." % len(done))

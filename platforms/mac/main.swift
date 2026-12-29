@@ -40,6 +40,7 @@ final class Files: NSObject, WKURLSchemeHandler {
         let url = task.request.url!
         var rel = String(url.path.dropFirst())
         if rel.isEmpty { rel = "index.html" }
+        if rel == "api/live" { return live(task, url) }
         let isData = rel == "data.js" || rel == "text.js"
         let file = (isData ? dataDir : webDir).appendingPathComponent(rel)
         guard !rel.contains(".."), var data = try? Data(contentsOf: file) else {
@@ -56,7 +57,39 @@ final class Files: NSObject, WKURLSchemeHandler {
         task.didReceive(data)
         task.didFinish()
     }
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
+
+    // The Live panel: which notes the running Claude Code sessions touch. tools/live.py reads their logs; no tokens involved.
+    private var stopped = Set<ObjectIdentifier>()
+    private let liveQueue = DispatchQueue(label: "live")
+    private func live(_ task: WKURLSchemeTask, _ url: URL) {
+        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let since = q.first { $0.name == "since" }?.value ?? "0", epoch = q.first { $0.name == "epoch" }?.value ?? ""
+        let id = ObjectIdentifier(task)
+        stopped.remove(id)
+        liveQueue.async {
+            let p = Process(), pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            p.arguments = [toolsDir.appendingPathComponent("live.py").path, "--config", configFile.path, "--out", dataDir.path,
+                           "--json", "--since", String(Int(since) ?? 0), "--epoch", epoch.filter { $0.isLetter || $0.isNumber }]
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            var data = Data("{\"ok\": false, \"msg\": \"Could not start python3.\"}".utf8)
+            if (try? p.run()) != nil {
+                let out = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                if p.terminationStatus == 0, !out.isEmpty { data = out }
+                else { data = Data("{\"ok\": false, \"msg\": \"The session logs could not be read.\"}".utf8) }
+            }
+            DispatchQueue.main.async {
+                if self.stopped.remove(id) != nil { return }          // the page went away while we were reading
+                let head = ["Content-Type": "application/json", "Content-Length": "\(data.count)", "Cache-Control": "no-store"]
+                task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: head)!)
+                task.didReceive(data)
+                task.didFinish()
+            }
+        }
+    }
 }
 
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate {
@@ -250,9 +283,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
 
     // ---- self test: load, look, write a report and a picture, quit
     func runSelfTest() {
-        let js = "JSON.stringify({graph: !!window.__graph, notes: window.VAULT ? VAULT.nodes.length : 0, text: !!window.VAULT_TEXT, rev: window.VAULT && VAULT.rev, sync: (document.getElementById('synclbl') || {}).textContent, err: (document.getElementById('err') || {}).textContent, app: !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.sbg)})"
+        let js = "JSON.stringify({graph: !!window.__graph, notes: window.VAULT ? VAULT.nodes.length : 0, text: !!window.VAULT_TEXT, rev: window.VAULT && VAULT.rev, sync: (document.getElementById('synclbl') || {}).textContent, err: (document.getElementById('err') || {}).textContent, live: (document.getElementById('lsub') || {}).textContent, liveTabs: document.querySelectorAll('#ltabs button').length, liveMsg: (document.getElementById('lnone') || {}).textContent || '', app: !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.sbg)})"
         // press the page's own refresh button first, then wait for the round trip
-        web.evaluateJavaScript("window.__mark = 1; document.getElementById('sync').click()", completionHandler: nil)
+        web.evaluateJavaScript("window.__mark = 1; var lb = document.getElementById('livebtn'); if (lb && !lb.classList.contains('on')) lb.click(); document.getElementById('sync').click()", completionHandler: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self.finishSelfTest(js.replacingOccurrences(of: "JSON.stringify({", with: "JSON.stringify({kept: window.__mark === 1, busy: document.getElementById('sync').classList.contains('busy'), ")) }
     }
     func finishSelfTest(_ js: String) {

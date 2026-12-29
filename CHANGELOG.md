@@ -2,6 +2,10 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.3.0
+
+- Live view: a Live button shows which notes your running Claude Code sessions read, write and find, with one tab per session. It reads the session logs on your machine, so it uses no tokens.
+
 ## 0.2.0
 
 - Windows: a tray app with a Start menu shortcut, Refresh Now, Start at Login and Quit (`platforms/windows/`). New and only machine-tested so far.

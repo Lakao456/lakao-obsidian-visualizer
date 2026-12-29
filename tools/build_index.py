@@ -55,6 +55,8 @@ DEFAULTS = {
               "types": ["daily", "daily-note", "daily-log", "daily-brief", "daily-report", "journal"]},
     "ignore": [],                   # folders (relative to the vault) to leave out
     "outside_folders": [],          # [{"path": "~/Code", "group": "Work"}]: .md files outside the vault
+    "live": True,                   # the Live panel: which notes running Claude Code sessions touch (reads their logs, no tokens)
+    "live_dir": "",                 # where Claude Code keeps its session logs; empty = ~/.claude/projects
 }
 
 # First match wins, so the order is the priority.
@@ -430,6 +432,7 @@ def build(cfg, out_dir=None, log=print):
             "custom": {"css": os.path.exists(os.path.join(custom, "custom.css")),
                        "js": os.path.exists(os.path.join(custom, "custom.js"))},
             "version": version(),
+            "live": bool(cfg.get("live", True)),
         },
         "minDay": min(days),
         "maxDay": max(max(days), max(n["u"] for n in nodes)),

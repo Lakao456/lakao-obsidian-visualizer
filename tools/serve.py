@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build_index  # noqa: E402
+import live  # noqa: E402
 import update  # noqa: E402
 
 ROOT = build_index.ROOT
@@ -39,6 +40,8 @@ UPDATE_EVERY = 6 * 3600
 STATE = {"last_sync": "", "sync_ok": True, "sync_msg": "", "rev": "", "notes": 0,
          "update": {"available": False, "latest": "", "notes": "", "channel": "release", "error": ""}}
 LOCK = threading.Lock()
+LIVE = live.Live()
+LIVE_LOCK = threading.Lock()
 ARGS = None
 CFG = {}
 SERVER = None
@@ -175,6 +178,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "api/status":
             return self.send(200, dict(STATE, version=update.local_version(), channel=CFG.get("channel", "release"),
                                        sync_minutes=CFG.get("sync_minutes") or 0))
+        if path == "api/live":
+            # Only runs while the page's Live panel is open and asking; reads Claude Code's session logs on this machine.
+            q = dict(p.split("=", 1) for p in self.path.partition("?")[2].split("&") if "=" in p)
+            with LIVE_LOCK:
+                try:
+                    return self.send(200, LIVE.poll(CFG, int(q.get("since") or 0), q.get("epoch", "")))
+                except Exception as e:
+                    return self.send(200, {"ok": False, "msg": "%s: %s" % (type(e).__name__, e)})
         if path in ("data.js", "text.js"):
             return self.file(CFG["data_dir"], path)
         if path.startswith("custom/"):
