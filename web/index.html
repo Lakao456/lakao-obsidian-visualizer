@@ -199,7 +199,7 @@
   #livebtn.on{color:#fff;background:rgba(255,255,255,.1)}
   #livebtn.on i,.ltabs i.run{background:#5ee08a;box-shadow:0 0 8px rgba(94,224,138,.8);animation:lovpulse 1.6s ease-in-out infinite}
   @keyframes lovpulse{50%{opacity:.45}}
-  #live{top:14px;right:14px;width:340px;max-height:min(56vh,560px);display:none;flex-direction:column;overflow:hidden;z-index:3}
+  #live{top:14px;right:14px;width:340px;max-height:min(46vh,460px);display:none;flex-direction:column;overflow:hidden;z-index:3}
   #live.show{display:flex}
   #note.show ~ #live{right:408px}
   #note.show.wide ~ #live{right:calc(min(700px,48vw) + 28px)}
@@ -207,6 +207,12 @@
   #live .lh b{font-weight:600;color:#fff;flex:1}
   #live .lh label{font-size:11px;color:var(--dim);display:flex;gap:5px;align-items:center}
   #live .lh input{accent-color:var(--accent);margin:0}
+  #live .lh button#ldemo{width:auto;padding:0 9px;font-size:11px;border:1px solid var(--line)}
+  #live .lh button#ldemo.on{color:#111;background:var(--accent);border-color:var(--accent)}
+  #lfoot i{font-style:normal}
+  .lb.lv{font-size:10px;color:#aab2c8}
+  .lb.lv.hub{font-size:11px;font-weight:600;color:#fff}
+  .lrow .k.a{color:var(--faint)}
   #live .lh button{width:24px;height:24px;border-radius:5px;color:var(--dim);font-size:16px}
   #live .lh button:hover{color:#fff;background:rgba(255,255,255,.08)}
   .ltabs{display:flex;gap:2px;padding:0 10px 8px;overflow-x:auto;flex:none;scrollbar-width:none}
@@ -304,11 +310,11 @@
 </div>
 
 <div id="live" class="panel">
-  <div class="lh"><b>Live · Claude sessions</b><label title="Move the camera to the notes being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
+  <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
   <div class="ltabs" id="ltabs"></div>
   <div id="lsub"></div>
   <div id="lfeed"></div>
-  <div id="lfoot">Read from the session logs on this machine. Uses no tokens.</div>
+  <div id="lfoot"><i style="color:#6bd1ff">↻ read</i> · <i style="color:var(--accent)">↺ written</i> · <i style="color:#c7b8ff">◎ found or used</i><br>Read from the session logs on this machine. Uses no tokens.</div>
 </div>
 
 <div id="time" class="panel">
@@ -670,39 +676,64 @@ const folderLines = (() => {
 })();
 scene.add(folderLines, lines, beamLine, points, beamPts);
 
-// live view: a ring around each note a Claude session touched (amber = written, blue = read, violet = found by a search)
-const RING = 96, rPos = new Float32Array(RING * 3), rSize = new Float32Array(RING), rCol = new Float32Array(RING * 3), rA = new Float32Array(RING), rPulse = new Float32Array(RING);
-const rGeo = new THREE.BufferGeometry();
-rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
-rGeo.setAttribute('size', new THREE.BufferAttribute(rSize, 1));
-rGeo.setAttribute('color', new THREE.BufferAttribute(rCol, 3));
-rGeo.setAttribute('a', new THREE.BufferAttribute(rA, 1));
-rGeo.setAttribute('pulse', new THREE.BufferAttribute(rPulse, 1));
-const ringPts = new THREE.Points(rGeo, new THREE.ShaderMaterial({
-  uniforms: {uScale},
+// live view effects: spinners, rings, pings and dots drawn over the graph, and beams from a session to what it touches
+const FXN = 260, fxPos = new Float32Array(FXN * 3), fxSz = new Float32Array(FXN * 2), fxCol = new Float32Array(FXN * 3), fxA = new Float32Array(FXN), fxPh = new Float32Array(FXN), fxKind = new Float32Array(FXN);
+const fxGeo = new THREE.BufferGeometry();
+fxGeo.setAttribute('position', new THREE.BufferAttribute(fxPos, 3));
+fxGeo.setAttribute('sz', new THREE.BufferAttribute(fxSz, 2));
+fxGeo.setAttribute('color', new THREE.BufferAttribute(fxCol, 3));
+fxGeo.setAttribute('a', new THREE.BufferAttribute(fxA, 1));
+fxGeo.setAttribute('ph', new THREE.BufferAttribute(fxPh, 1));
+fxGeo.setAttribute('kind', new THREE.BufferAttribute(fxKind, 1));
+const uTime = {value: 0};
+const fxPts = new THREE.Points(fxGeo, new THREE.ShaderMaterial({
+  uniforms: {uScale, uTime},
   vertexShader: `
-    attribute float size; attribute float a; attribute float pulse; attribute vec3 color; uniform float uScale;
-    varying vec3 vColor; varying float vA; varying float vP;
+    attribute vec2 sz; attribute float a; attribute float ph; attribute float kind; attribute vec3 color; uniform float uScale;
+    varying vec3 vColor; varying float vA; varying float vPh; varying float vK;
     void main(){
-      vColor = color; vA = a; vP = pulse;
+      vColor = color; vA = a; vPh = ph; vK = kind;
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = clamp(size * uScale / -mv.z, 30.0, 150.0) * (1.0 + pulse * 1.3);
+      gl_PointSize = clamp(sz.x * uScale / -mv.z, sz.y, 190.0);
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    varying vec3 vColor; varying float vA; varying float vP;
+    uniform float uTime;
+    varying vec3 vColor; varying float vA; varying float vPh; varying float vK;
     void main(){
-      float d = length(gl_PointCoord - 0.5) * 2.0;
+      vec2 p = gl_PointCoord - 0.5;
+      float d = length(p) * 2.0;
       if (d > 1.0) discard;
-      float w = mix(0.07, 0.11, vP);
-      float ring = smoothstep(0.92 - w * 2.0, 0.92 - w, d) * smoothstep(1.0, 0.92, d);
-      float fill = (1.0 - d) * (0.10 + vP * 0.25);
-      gl_FragColor = vec4(vColor, (ring + fill) * vA);
+      float al = 0.0;
+      if (vK < 0.5) {                                   // steady ring: touched a while ago
+        al = smoothstep(0.76, 0.83, d) * smoothstep(1.0, 0.91, d) * 0.9 + (1.0 - d) * 0.07;
+      } else if (vK < 2.5) {                            // spinner: 1 turns clockwise (reading), 2 anticlockwise (writing)
+        float dir = vK < 1.5 ? 1.0 : -1.0;
+        float ang = atan(-p.y, p.x);
+        float head = -dir * uTime * 5.5;
+        float u = fract(dir * (ang - head) / 6.2831853);     // 0 at the head, growing along the tail behind it
+        float band = smoothstep(0.58, 0.70, d) * smoothstep(1.0, 0.88, d);
+        al = band * (0.10 + pow(1.0 - u, 2.4) * 1.15 + smoothstep(0.06, 0.0, u) * 0.9) + (1.0 - d) * 0.10;
+      } else if (vK < 3.5) {                            // ping: one ring that grows and fades
+        float r = mix(0.12, 0.94, vPh);
+        al = smoothstep(0.09, 0.0, abs(d - r)) * (1.0 - vPh);
+      } else if (vK < 4.5) {                            // glow dot
+        al = pow(1.0 - d, 2.0);
+      } else {                                          // hollow dot: a file that is not in the graph
+        al = smoothstep(0.40, 0.50, d) * smoothstep(0.86, 0.74, d) + pow(1.0 - d, 3.0) * 0.4;
+      }
+      gl_FragColor = vec4(vColor, al * vA);
     }`,
   transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
 }));
-ringPts.frustumCulled = false; ringPts.visible = false;
-scene.add(ringPts);
+fxPts.frustumCulled = false; fxPts.visible = false;
+const BLN = 90, blP = new Float32Array(BLN * 6), blC = new Float32Array(BLN * 6);
+const blG = new THREE.BufferGeometry();
+blG.setAttribute('position', new THREE.BufferAttribute(blP, 3));
+blG.setAttribute('color', new THREE.BufferAttribute(blC, 3));
+const fxLines = new THREE.LineSegments(blG, lineMat());
+fxLines.frustumCulled = false; fxLines.visible = false;
+scene.add(fxLines, fxPts);
 { // faint backdrop stars for depth
   const s = new Float32Array(900 * 3);
   for (let i = 0; i < 900; i++) {
@@ -725,6 +756,8 @@ const layoutArr = () => S.layout === 'map' ? simMap.p : S.layout === 'galaxy' ? 
 const shown = i => (N[i].c <= S.tNow && (S.daily || !N[i].d) && (S.ghosts || !N[i].g)) || (S.searchOn && S.hitSet.has(i)) || i === S.focus || (S.live !== null && S.live.has(i));
 const vis = new Float32Array(n).fill(0), hla = new Float32Array(n).fill(1);
 const eHot = new Uint8Array(m), eHov = new Uint8Array(m);
+const eLive = new Float32Array(m), eLiveK = new Uint8Array(m), nLive = new Float32Array(n);      // live view: flashes on links and their far ends
+const LIVE_RGB = [[1, 1, 1], [0.42, 0.82, 1.0], [1.0, 0.81, 0.36], [0.78, 0.70, 1.0]];
 const hov = {set: null, cross: new Set(), order: [], sub: ''};
 let beam = null, arriveT = -10;
 const tmpC = new THREE.Color();
@@ -840,7 +873,7 @@ let labelIds = [], navIds = [];
 function refreshLabels() {
   if (S.searchOn) { navIds = [...new Set(S.rows.map(r => r.i))].slice(0, 9); labelIds = [...new Set([...navIds, ...S.hits.slice(0, 40).map(h => h.i)])]; if (S.focus >= 0 && !labelIds.includes(S.focus)) labelIds.unshift(S.focus); }
   else if (S.focus >= 0) { const nb = nbr[S.focus].filter(shown); navIds = nb.slice(0, 9); labelIds = [S.focus, ...nb.slice(0, 34)]; }
-  else if (S.live && S.live.size) { navIds = []; labelIds = LIVE.ids.filter(i => S.live.has(i)).slice(0, 36); }
+  else if (S.live && S.live.size) { navIds = []; labelIds = LIVE.ids.slice(0, 36); }
   else if (S.layout === 'folders' && !S.hl) { navIds = []; labelIds = []; }      // folder names carry this view; note names show on hover
   else { navIds = []; const from = S.hl ? [...S.hl] : [...N.keys()]; labelIds = from.filter(shown).sort((a, b) => inDeg[b] - inDeg[a]).slice(0, 36); }
 }
@@ -1466,11 +1499,13 @@ function frame(now) {
     ePos[o + 3] = pos[b3]; ePos[o + 4] = pos[b3 + 1]; ePos[o + 5] = pos[b3 + 2];
     const vv = vis[a] * vis[b];
     if (hv === 2) { const w = vv * 0.85; eCol[o] = eCol[o + 3] = w; eCol[o + 1] = eCol[o + 4] = w * 0.81; eCol[o + 2] = eCol[o + 5] = w * 0.36; continue; }   // leaves the group: accent
+    const lv = eLive[e];
+    if (lv > 0.02) { const c = LIVE_RGB[eLiveK[e]], w2 = vv * (0.1 + 0.8 * lv); eCol[o] = eCol[o + 3] = c[0] * w2; eCol[o + 1] = eCol[o + 4] = c[1] * w2; eCol[o + 2] = eCol[o + 5] = c[2] * w2; continue; }   // a session just read or wrote one end
     const w = vv * (hv === 1 ? 0.6 : hl && eHot[e] ? 0.5 : idle);
     eCol[o] = colAttr[a3] * w; eCol[o + 1] = colAttr[a3 + 1] * w; eCol[o + 2] = colAttr[a3 + 2] * w;
     eCol[o + 3] = colAttr[b3] * w; eCol[o + 4] = colAttr[b3 + 1] * w; eCol[o + 5] = colAttr[b3 + 2] * w;
   }
-  liveFrame();
+  liveFrame(dt, t);
   for (const k of ['position', 'size', 'alpha', 'blur']) pGeo.attributes[k].needsUpdate = true;
   eGeo.attributes.position.needsUpdate = eGeo.attributes.color.needsUpdate = true;
 
@@ -1595,102 +1630,294 @@ try {
 } catch (e) {}
 // ---------- live view: what the Claude Code sessions on this machine are touching ----------
 // The server (or the Mac app) tails the session logs Claude Code already writes. Nothing is sent to or asked of Claude.
-const LIVE = {on: false, sel: 'all', epoch: '', seq: 0, skew: 0, sessions: [], events: [], ids: [], byNode: new Map(), timer: 0, msg: '', key: ''};
-const LIVE_FADE = 900, LIVE_COL = {w: [1.0, 0.81, 0.36], r: [0.42, 0.82, 1.0], f: [0.78, 0.72, 1.0]}, LIVE_WORD = {w: 'wrote', r: 'read', f: 'found'};
+// On screen: each session is a marker beside the graph. A beam runs from it to every file it touches. A note being read
+// gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search
+// a violet ping; the links of a read or written note flash. Files that are not in the graph circle their session's marker.
+const LIVE = {on: false, demo: false, sel: 'all', epoch: '', seq: 0, skew: 0, sessions: [], events: [], list: [], ids: [], timer: 0, dtimer: 0, msg: '', key: '',
+  hubs: new Map(), beat: new Map(), slots: new Map(), beams: [], hotE: new Set(), warm: new Set(), flyAt: 0, box: null, boxAt: 0};
+const LIVE_FADE = 900, LIVE_SPIN = 4.5, LIVE_COL = {w: [1.0, 0.81, 0.36], r: [0.42, 0.82, 1.0], f: [0.78, 0.70, 1.0]}, LIVE_K = {r: 1, w: 2, f: 3};
 const pIndex = new Map();
 N.forEach((d, i) => { if (!pIndex.has(d.p)) pIndex.set(d.p, i); const l = d.p.toLowerCase(); if (!pIndex.has(l)) pIndex.set(l, i); });
-const liveNode = e => { for (const c of e.c) { const i = pIndex.has(c) ? pIndex.get(c) : pIndex.get(c.toLowerCase()); if (i !== undefined) return i; } return -1; };
+const liveNode = e => { for (const c of e.c || []) { const i = pIndex.has(c) ? pIndex.get(c) : pIndex.get(c.toLowerCase()); if (i !== undefined) return i; } return -1; };
 const liveNow = () => Date.now() / 1000 - LIVE.skew;
+const liveSel = e => LIVE.sel === 'all' || e.s === LIVE.sel;
+const liveKey = e => e.i >= 0 ? 'n' + e.i : 'x' + e.s + '|' + (e.d || '') + '/' + e.n;
+const liveWord = e => e.k === 'w' ? 'wrote' : e.k === 'r' ? 'read' : e.k === 'a' ? 'ran' : /^(Grep|Glob|LS)$/.test(e.tool || '') ? 'found' : 'used';
+let INC = null;
+const inc = i => { if (!INC) { INC = Array.from({length: n}, () => []); for (let e = 0; e < m; e++) { INC[E[e][0]].push(e); INC[E[e][1]].push(e); } } return INC[i]; };
+
+// Where a session's marker sits: in a row below whatever the current view shows (the panels cover the sides).
+function liveBox() {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z = 0, k = 0;
+  const A = layoutArr();
+  for (let i = 0; i < n; i++) { if (!shown(i)) continue; const x = A[i * 3], y = A[i * 3 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; z += A[i * 3 + 2]; k++; }
+  if (!k) return {y0: 0, cx: 0, cz: 0, w: 200, h: 200};
+  return {y0, cx: (x0 + x1) / 2, cz: z / k, w: Math.max(120, x1 - x0), h: Math.max(120, y1 - y0)};
+}
+function liveHubs(dt, t) {
+  if (!LIVE.box || t - LIVE.boxAt > 0.7) { LIVE.box = liveBox(); LIVE.boxAt = t; }
+  const B = LIVE.box, list = (LIVE.sel === 'all' ? LIVE.sessions : LIVE.sessions.filter(s => s.id === LIVE.sel)).slice(0, 7);
+  const gap = clamp(B.w / Math.max(1, list.length), 170, 320), k = 1 - Math.exp(-dt * 4);
+  list.forEach((s, j) => {
+    const tx = B.cx + (j - (list.length - 1) / 2) * gap, ty = B.y0 - Math.max(80, B.h * 0.14), tz = B.cz;
+    let h = LIVE.hubs.get(s.id);
+    if (!h) { h = {p: new THREE.Vector3(tx, ty, tz)}; LIVE.hubs.set(s.id, h); }
+    h.p.x += (tx - h.p.x) * k; h.p.y += (ty - h.p.y) * k; h.p.z += (tz - h.p.z) * k; h.s = s;
+  });
+  for (const id of [...LIVE.hubs.keys()]) if (!list.some(s => s.id === id)) LIVE.hubs.delete(id);
+}
+const liveTmp = new THREE.Vector3();
+function livePos(it, out, target) {      // where a touched thing is drawn; target = where it is heading (for the camera)
+  if (it.i >= 0) { const A = target ? layoutArr() : pos; return out.set(A[it.i * 3], A[it.i * 3 + 1], A[it.i * 3 + 2]); }
+  const h = LIVE.hubs.get(it.s); if (!h) return null;
+  const a = it.slot * 2.39996 - 0.6, r = 30 + 9 * Math.sqrt(it.slot + 1);
+  return out.set(h.p.x + Math.cos(a) * r, h.p.y + Math.sin(a) * r, h.p.z);
+}
 function liveApply(fresh) {
-  const now = liveNow(), by = new Map();
-  for (const e of LIVE.events) if (e.i >= 0 && (LIVE.sel === 'all' || e.s === LIVE.sel) && now - e.t < LIVE_FADE) { const o = by.get(e.i); if (!o || e.t >= o.t) by.set(e.i, e); }
-  LIVE.byNode = by; LIVE.ids = [...by.keys()].sort((a, b) => by.get(b).t - by.get(a).t);
-  const key = LIVE.on ? LIVE.ids.slice().sort((a, b) => a - b).join(',') : 'off';
-  if (key !== LIVE.key) {
-    LIVE.key = key; S.live = LIVE.on ? new Set(LIVE.ids) : null; updateHl();
+  const now = liveNow(), items = new Map();
+  for (const e of LIVE.events) {
+    if (e.k === 'a' || !liveSel(e) || now - e.t >= LIVE_FADE) continue;
+    const key = liveKey(e), o = items.get(key);
+    if (!o || e.t >= o.t) items.set(key, {key, i: e.i, s: e.s, k: e.k, t: e.t, n: e.n});
   }
-  // follow: frame the notes touched in the last minute, unless you are busy with the page yourself
-  if (fresh && LIVE.on && $('lfollow').checked && S.focus < 0 && !S.searchOn && performance.now() - lastInput > 4000) {
-    const hot = LIVE.ids.filter(i => now - by.get(i).t < 60);
-    const around = new Set(hot); for (const i of hot) for (const j of nbr[i].slice(0, 14)) if (around.size < 60 && shown(j)) around.add(j);   // with their links, for context
-    if (hot.length) frameIds([...around]);
+  LIVE.list = [...items.values()].sort((a, b) => b.t - a.t).slice(0, 110);
+  for (const it of LIVE.list) {            // files outside the graph keep a seat around their session
+    if (it.i >= 0) continue;
+    let seats = LIVE.slots.get(it.s); if (!seats) LIVE.slots.set(it.s, seats = new Map());
+    if (!seats.has(it.key)) { if (seats.size >= 30) seats.clear(); seats.set(it.key, seats.size); }
+    it.slot = seats.get(it.key);
+  }
+  LIVE.ids = LIVE.list.filter(x => x.i >= 0).map(x => x.i);
+  const key = LIVE.on ? LIVE.ids.slice().sort((a, b) => a - b).join(',') : 'off';
+  if (key !== LIVE.key) { LIVE.key = key; S.live = LIVE.on ? new Set(LIVE.ids) : null; updateHl(); }
+  if (!LIVE.on || !fresh || !fresh.length) return;
+  let moved = false;
+  for (const e of fresh) {
+    if (now - e.t > 8 || !liveSel(e)) continue;
+    LIVE.beat.set(e.s, now);
+    if (e.k === 'a') continue;
+    moved = true;
+    LIVE.beams.push({s: e.s, key: liveKey(e), k: e.k, t: now});
+    if (LIVE.beams.length > 40) LIVE.beams.shift();
+    if (e.i >= 0 && e.k !== 'f') {          // the links of a note being read or written light up, and so do the notes at their far ends
+      for (const ed of inc(e.i).slice(0, 60)) { eLive[ed] = 1; eLiveK[ed] = LIVE_K[e.k]; LIVE.hotE.add(ed); }
+      for (const j of nbr[e.i].slice(0, 60)) { nLive[j] = 1; LIVE.warm.add(j); }
+    }
+  }
+  // follow: frame what was touched in the last minute, unless you are busy with the page yourself
+  if (moved && $('lfollow').checked && S.focus < 0 && !S.searchOn && performance.now() - lastInput > 4000 && performance.now() - LIVE.flyAt > 2600) {
+    LIVE.flyAt = performance.now();
+    const pts = [];
+    for (const it of LIVE.list) {
+      if (now - it.t > 60 || pts.length > 80) continue;
+      const p = livePos(it, new THREE.Vector3(), true); if (p) pts.push(p);
+      const h = LIVE.hubs.get(it.s); if (h) pts.push(h.p.clone());
+      if (it.i >= 0) { const A = layoutArr(); for (const j of nbr[it.i].slice(0, 8)) if (shown(j)) pts.push(new THREE.Vector3(A[j * 3], A[j * 3 + 1], A[j * 3 + 2])); }
+    }
+    if (pts.length) {
+      const c = new THREE.Vector3(); for (const p of pts) c.addScaledVector(p, 1 / pts.length);
+      let hw = 0, hh = 0, r = 0;
+      for (const p of pts) { hw = Math.max(hw, Math.abs(p.x - c.x)); hh = Math.max(hh, Math.abs(p.y - c.y)); r = Math.max(r, p.distanceTo(c)); }
+      flyTo(c, is2D() ? fitDist(Math.max(hw, 70) + 40, Math.max(hh, 50) + 40) : fitDist(Math.max(r, 70), Math.max(r, 70)) * 1.1);
+    }
   }
 }
 function liveRender() {
   const names = new Map(LIVE.sessions.map(s => [s.id, s]));
   if (LIVE.sel !== 'all' && !names.has(LIVE.sel)) LIVE.sel = 'all';
+  $('ldemo').classList.toggle('on', LIVE.demo);
   $('ltabs').innerHTML = `<button data-s="all" class="${LIVE.sel === 'all' ? 'on' : ''}"><span>All</span></button>` + LIVE.sessions.map(s =>
     `<button data-s="${esc(s.id)}" class="${LIVE.sel === s.id ? 'on' : ''}" title="${esc(s.name)} — ${esc(s.project)}"><i class="${s.active ? 'run' : ''}"></i><span>${esc(s.name)}</span></button>`).join('');
-  const evs = LIVE.events.filter(e => LIVE.sel === 'all' || e.s === LIVE.sel);
+  const evs = LIVE.events.filter(liveSel);
   const cnt = k => evs.filter(e => e.k === k).length, one = names.get(LIVE.sel);
   const running = LIVE.sessions.filter(s => s.active).length;
-  $('lsub').textContent = LIVE.msg ? '' : (one ? (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${LIVE.sessions.length} session${LIVE.sessions.length === 1 ? '' : 's'} · ${running} running`) +
+  $('lsub').textContent = LIVE.msg ? '' : (LIVE.demo ? 'Demo, made-up activity · ' : '') + (one ? (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${LIVE.sessions.length} session${LIVE.sessions.length === 1 ? '' : 's'} · ${running} running`) +
     ` · ${cnt('w')} written · ${cnt('r')} read · ${cnt('f')} found`;
   if (LIVE.msg) { $('lfeed').innerHTML = `<div id="lnone">${esc(LIVE.msg)}</div>`; return; }
-  if (!evs.length) { $('lfeed').innerHTML = `<div id="lnone">${LIVE.sessions.length ? 'Nothing touched yet. Notes light up here as a session reads, writes or finds them.' : 'No Claude Code session has been active in the last hour.'}</div>`; return; }
+  if (!evs.length) { $('lfeed').innerHTML = `<div id="lnone">${LIVE.sessions.length ? 'Nothing touched yet. Files light up here as a session reads, writes or finds them.' : 'No Claude Code session has been active in the last hour. Press Demo to see what it looks like.'}</div>`; return; }
   $('lfeed').innerHTML = evs.slice(-150).reverse().map(e => {
-    const t = new Date(e.t * 1000).toLocaleTimeString([], {hour12: false}), who = LIVE.sel === 'all' && names.has(e.s) ? `<em>${esc(names.get(e.s).name)}</em>` : '';
-    return `<button class="lrow${e.i < 0 ? ' off' : ''}" data-i="${e.i}" title="${e.i < 0 ? 'Not a note in this graph' : esc(N[e.i].p)}"><time>${t}</time><i class="k ${e.k}">${LIVE_WORD[e.k]}</i><span>${esc(e.i >= 0 ? N[e.i].t : e.n)}</span>${who}</button>`;
+    const t = new Date(e.t * 1000).toLocaleTimeString([], {hour12: false});
+    const side = LIVE.sel === 'all' && names.has(e.s) ? names.get(e.s).name : e.i < 0 && e.d ? e.d : '';
+    const tip = e.k === 'a' ? 'A step the session ran' : e.i >= 0 ? N[e.i].p : (e.d ? e.d + '/' : '') + e.n + ' — not a note in this graph; shown beside its session';
+    return `<button class="lrow${e.i < 0 ? ' off' : ''}" data-i="${e.i}" title="${esc(tip)}"><time>${t}</time><i class="k ${e.k}">${liveWord(e)}</i><span>${esc(e.i >= 0 ? N[e.i].t : e.n)}</span>${side ? `<em>${esc(side)}</em>` : ''}</button>`;
   }).join('');
+}
+function liveTake(events) {
+  for (const e of events) { if (e.i === undefined) e.i = e.k === 'a' ? -1 : liveNode(e); LIVE.events.push(e); }
+  LIVE.events.sort((a, b) => a.t - b.t);
+  if (LIVE.events.length > 700) LIVE.events = LIVE.events.slice(-700);
+  liveRender(); liveApply(events);
 }
 async function livePoll() {
   clearTimeout(LIVE.timer);
-  if (!LIVE.on) return;
-  let fresh = false;
+  if (!LIVE.on || LIVE.demo) return;
+  let got = [];
   try {
     const r = await api('/api/live?since=' + LIVE.seq + '&epoch=' + LIVE.epoch);
-    if (!LIVE.on) return;
+    if (!LIVE.on || LIVE.demo) return;
     if (!r.ok) LIVE.msg = r.msg || 'The live view is not available.';
     else {
       LIVE.msg = '';
       if (r.epoch !== LIVE.epoch) { LIVE.events = []; LIVE.epoch = r.epoch; }
-      LIVE.skew = Date.now() / 1000 - r.now; LIVE.seq = r.seq; LIVE.sessions = r.sessions;
-      for (const e of r.events) { e.i = liveNode(e); LIVE.events.push(e); fresh = true; }
-      LIVE.events.sort((a, b) => a.t - b.t);
-      if (LIVE.events.length > 600) LIVE.events = LIVE.events.slice(-600);
+      LIVE.skew = Date.now() / 1000 - r.now; LIVE.seq = r.seq;
+      const now = liveNow();
+      for (const s of r.sessions) { const o = LIVE.sessions.find(x => x.id === s.id); if (o && s.last > o.last) LIVE.beat.set(s.id, now); }   // any sign of life makes the marker pulse
+      LIVE.sessions = r.sessions; got = r.events;
     }
   } catch (e) { LIVE.msg = APP ? 'This build of the app cannot read the session logs. Rebuild it from the repository.' : 'The local server did not answer. Is tools/serve.py still running?'; }
-  liveRender(); liveApply(fresh);
+  liveTake(got);
   LIVE.timer = setTimeout(livePoll, document.hidden ? 8000 : 2000);
 }
+function liveReset() { LIVE.events = []; LIVE.list = []; LIVE.ids = []; LIVE.beams = []; LIVE.sessions = []; LIVE.hubs.clear(); LIVE.slots.clear(); LIVE.beat.clear(); LIVE.epoch = ''; LIVE.seq = 0; LIVE.msg = ''; }
 function setLive(on) {
   LIVE.on = on;
-  $('livebtn').classList.toggle('on', on); $('live').classList.toggle('show', on); ringPts.visible = on;
+  $('livebtn').classList.toggle('on', on); $('live').classList.toggle('show', on); fxPts.visible = fxLines.visible = on;
   try { localStorage.setItem('lov-live', on ? '1' : ''); } catch (e) {}
-  if (on) { liveRender(); livePoll(); } else { clearTimeout(LIVE.timer); liveApply(false); }
+  clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
+  if (on) { liveRender(); if (LIVE.demo) demoTick(); else livePoll(); }
+  else { liveApply(null); for (const L of livePool) L.style.opacity = 0; }
 }
-// Called every frame: rings on the touched notes, with a short pulse when a note has just been touched.
-function liveFrame() {
+
+// ---- demo: made-up sessions, so every kind of activity can be seen in every view without waiting for a real one
+const DEMO = [
+  {id: 'demo-1', name: 'Demo · Research run', project: 'your vault', role: 'walk', p: 0.6},
+  {id: 'demo-2', name: 'Demo · Invoices', project: 'Invoices', role: 'outside', p: 0.5},
+  {id: 'demo-3', name: 'Demo · Vault tidy', project: 'your vault', role: 'sweep', p: 0.45},
+];
+const DEMO_FILES = ['invoice-2026-12.md', 'rates.csv', 'client-notes.md', 'invoice-template.docx', 'summary.md', 'preview.png', 'totals.py', 'invoice-2026-12.pdf', 'timesheet.xlsx', 'draft-email.md'];
+const DEMO_STEPS = ['Render the PDF', 'Open the browser', 'Run the tests', 'Search the web', 'Check the totals', 'Take a screenshot'];
+function demoTick() {
+  clearTimeout(LIVE.dtimer);
+  if (!LIVE.on || !LIVE.demo) return;
+  const now = liveNow(), out = [], pick = a => a[Math.floor(Math.random() * a.length)];
+  const seen = []; for (let i = 0; i < n; i++) if (shown(i)) seen.push(i);
+  const ev = (s, k, i, name, d) => out.push({q: ++LIVE.seq, s: s.id, t: now + out.length * 0.001, k, c: [], i, n: i >= 0 ? N[i].t : name, d: d || '', tool: k === 'f' ? 'Grep' : 'Demo'});
+  if (seen.length) for (const s of DEMO) {
+    const st = s.st || (s.st = {cur: pick(seen), list: [], at: 0});
+    if (Math.random() > s.p) continue;
+    const roll = Math.random();
+    if (s.role === 'walk') {               // follows links: reads a note, then one it links to; now and then a search or an edit
+      if (roll < 0.62) { const nb = nbr[st.cur].filter(shown); st.cur = nb.length && Math.random() < 0.85 ? pick(nb) : pick(seen); ev(s, 'r', st.cur); }
+      else if (roll < 0.78) { const pool = nbr[st.cur].filter(shown); for (let k = 0; k < 3 + Math.floor(Math.random() * 4); k++) ev(s, 'f', pool.length > 3 ? pick(pool) : pick(seen)); }
+      else if (roll < 0.92) ev(s, 'w', st.cur);
+      else ev(s, 'a', -1, pick(DEMO_STEPS));
+    } else if (s.role === 'outside') {     // works mostly on files that are not notes in the graph, and logs to a daily note
+      if (roll < 0.42) ev(s, 'w', -1, pick(DEMO_FILES), '~/Documents/Invoices');
+      else if (roll < 0.64) ev(s, 'r', -1, pick(DEMO_FILES), '~/Documents/Invoices');
+      else if (roll < 0.80) ev(s, 'a', -1, pick(DEMO_STEPS));
+      else if (roll < 0.90) ev(s, 'r', pick(seen));
+      else { const days = seen.filter(i => N[i].d); ev(s, 'w', days.length ? days[days.length - 1] : pick(seen)); }
+    } else {                               // goes through one folder note by note: read it, then write it
+      if (!st.list.length) { const d = N[pick(seen)].p, cut = d.lastIndexOf('/'), pre = cut > 0 ? d.slice(0, cut + 1) : ''; st.list = seen.filter(i => N[i].p.startsWith(pre)).slice(0, 14); st.at = 0; }
+      const i = st.list[st.at >> 1];
+      ev(s, st.at % 2 ? 'w' : 'r', i);
+      if (++st.at >= st.list.length * 2) st.list = [];
+    }
+  }
+  for (const e of out) { const s = LIVE.sessions.find(x => x.id === e.s); if (s) s.last = now; }
+  for (const s of LIVE.sessions) s.active = now - s.last < 7;
+  liveTake(out);
+  LIVE.dtimer = setTimeout(demoTick, 380 + Math.random() * 300);
+}
+function setDemo(on) {
+  clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
+  liveReset(); LIVE.demo = on; LIVE.skew = 0; LIVE.sel = 'all';
+  if (on) { LIVE.epoch = 'demo'; LIVE.sessions = DEMO.map(s => { s.st = null; return {id: s.id, name: s.name, project: s.project, last: liveNow(), active: true}; }); }
+  if (!LIVE.on) return setLive(true);
+  liveRender(); liveApply(null);
+  if (on) demoTick(); else livePoll();
+}
+
+// ---- drawing, once per frame
+let fxK = 0;
+function fxPut(p, world, minPx, c, a, ph, kind) {
+  if (fxK >= FXN) return;
+  fxPos[fxK * 3] = p.x; fxPos[fxK * 3 + 1] = p.y; fxPos[fxK * 3 + 2] = p.z; fxSz[fxK * 2] = world; fxSz[fxK * 2 + 1] = minPx;
+  fxCol[fxK * 3] = c[0]; fxCol[fxK * 3 + 1] = c[1]; fxCol[fxK * 3 + 2] = c[2]; fxA[fxK] = a; fxPh[fxK] = ph; fxKind[fxK] = kind; fxK++;
+}
+const livePool = [];
+for (let i = 0; i < 26; i++) { const d = document.createElement('div'); d.className = 'lb lv'; d.style.opacity = 0; labelBox.appendChild(d); livePool.push(d); }
+const LIVE_GREEN = [0.37, 0.88, 0.54], LIVE_GREY = [0.5, 0.54, 0.66];
+function liveFrame(dt, t) {
   if (!LIVE.on) return;
   const now = liveNow();
-  let k = 0;
-  for (const i of LIVE.ids) {
-    if (k >= RING) break;
-    const e = LIVE.byNode.get(i), age = now - e.t;
-    if (age > LIVE_FADE) continue;
-    const pulse = Math.max(0, 1 - age / 5), steady = 0.2 + 0.5 * (1 - age / LIVE_FADE), c = LIVE_COL[e.k];
-    rPos[k * 3] = pos[i * 3]; rPos[k * 3 + 1] = pos[i * 3 + 1]; rPos[k * 3 + 2] = pos[i * 3 + 2];
-    rSize[k] = Math.max(sizeAttr[i], 5) * 2.6; rA[k] = Math.max(pulse, steady) * vis[i]; rPulse[k] = pulse;
-    rCol[k * 3] = c[0]; rCol[k * 3 + 1] = c[1]; rCol[k * 3 + 2] = c[2];
-    sizeAttr[i] *= 1 + pulse * 0.8; alphaAttr[i] = Math.max(alphaAttr[i], 0.9 * vis[i]);
-    k++;
+  uTime.value = t; fxK = 0;
+  liveHubs(dt, t);
+  // flashes on the links and neighbours of notes just read or written
+  for (const e of LIVE.hotE) { eLive[e] *= Math.exp(-dt / 1.7); if (eLive[e] < 0.02) { eLive[e] = 0; LIVE.hotE.delete(e); } }
+  for (const j of LIVE.warm) {
+    nLive[j] *= Math.exp(-dt / 1.9);
+    if (nLive[j] < 0.02) { nLive[j] = 0; LIVE.warm.delete(j); continue; }
+    sizeAttr[j] *= 1 + 0.45 * nLive[j]; alphaAttr[j] = Math.max(alphaAttr[j], (0.4 + 0.6 * nLive[j]) * vis[j]);
   }
-  rGeo.setDrawRange(0, k);
-  for (const a of ['position', 'size', 'color', 'a', 'pulse']) rGeo.attributes[a].needsUpdate = true;
+  const labels = [];
+  // session markers
+  for (const h of LIVE.hubs.values()) {
+    const beat = now - (LIVE.beat.get(h.s.id) || -99), c = h.s.active ? LIVE_GREEN : LIVE_GREY;
+    fxPut(h.p, 7, 9, c, 0.95, 0, 4);
+    fxPut(h.p, 16, 22, c, h.s.active ? 0.75 : 0.35, 0, h.s.active ? 1 : 0);
+    if (beat < 1.1) fxPut(h.p, 34, 54, c, 0.9, beat / 1.1, 3);
+    labels.push({p: h.p, text: h.s.name, cls: 'lb lv hub', dx: 0, dy: 26, mid: true});
+  }
+  // the things the sessions touched
+  let names = 0;
+  for (const it of LIVE.list) {
+    const age = now - it.t;
+    if (age > LIVE_FADE) continue;
+    const p = livePos(it, liveTmp); if (!p) continue;
+    const c = LIVE_COL[it.k], fade = 1 - age / LIVE_FADE, v = it.i >= 0 ? vis[it.i] : 1, base = it.i >= 0 ? clamp(sizeAttr[it.i], 5, 9) : 5;
+    if (it.i < 0) { fxPut(p, 5, 7, c, 0.35 + 0.6 * fade, 0, 5); if (names++ < 12) labels.push({p: p.clone(), text: it.n, cls: 'lb lv', dx: 9, o: 0.35 + 0.6 * fade}); }
+    if (age < LIVE_SPIN && it.k !== 'f') fxPut(p, base * 3.2, 44, c, v * Math.min(1, (LIVE_SPIN - age) * 1.5 + 0.3), 0, LIVE_K[it.k]);
+    else fxPut(p, base * 2.4, it.i < 0 ? 16 : 26, c, v * (0.16 + 0.5 * fade), 0, 0);
+    if (age < 1.0) fxPut(p, base * 5.5, 70, c, v * 0.9, age / 1.0, 3);
+    if (it.i >= 0) { const pulse = Math.max(0, 1 - age / LIVE_SPIN); sizeAttr[it.i] *= 1 + 0.7 * pulse; alphaAttr[it.i] = Math.max(alphaAttr[it.i], 0.95 * v); }
+  }
+  // beams: a light runs from the session to what it just touched
+  let b = 0;
+  LIVE.beams = LIVE.beams.filter(x => now - x.t < 1.9);
+  const byKey = new Map(LIVE.list.map(it => [it.key, it]));
+  for (const x of LIVE.beams) {
+    const it = byKey.get(x.key), h = LIVE.hubs.get(x.s);
+    if (!it || !h || b >= BLN) continue;
+    const p = livePos(it, liveTmp); if (!p) continue;
+    const age = now - x.t, u = ease(Math.min(1, age / 0.6)), f = Math.max(0, 1 - age / 1.9), c = LIVE_COL[x.k], o = b * 6;
+    const hx = h.p.x + (p.x - h.p.x) * u, hy = h.p.y + (p.y - h.p.y) * u, hz = h.p.z + (p.z - h.p.z) * u;
+    blP[o] = h.p.x; blP[o + 1] = h.p.y; blP[o + 2] = h.p.z; blP[o + 3] = hx; blP[o + 4] = hy; blP[o + 5] = hz;
+    blC[o] = c[0] * f * 0.15; blC[o + 1] = c[1] * f * 0.15; blC[o + 2] = c[2] * f * 0.15; blC[o + 3] = c[0] * f * 0.85; blC[o + 4] = c[1] * f * 0.85; blC[o + 5] = c[2] * f * 0.85;
+    if (u < 1) fxPut(liveTmp.set(hx, hy, hz), 6, 9, c, 1, 0, 4);
+    b++;
+  }
+  blG.setDrawRange(0, b * 2); blG.attributes.position.needsUpdate = blG.attributes.color.needsUpdate = true;
+  fxGeo.setDrawRange(0, fxK);
+  for (const a of ['position', 'sz', 'color', 'a', 'ph', 'kind']) fxGeo.attributes[a].needsUpdate = true;
+  // names of the session markers and of the files outside the graph
+  for (let k = 0; k < livePool.length; k++) {
+    const L = livePool[k], d = labels[k];
+    if (!d) { L.style.opacity = 0; continue; }
+    v4.copy(d.p).project(camera);
+    if (v4.z > 1 || Math.abs(v4.x) > 1.1 || Math.abs(v4.y) > 1.1) { L.style.opacity = 0; continue; }
+    if (L.textContent !== d.text) L.textContent = d.text;
+    if (L.className !== d.cls) L.className = d.cls;
+    L.style.transform = `translate(${((v4.x * 0.5 + 0.5) * W + d.dx).toFixed(1)}px,${((-v4.y * 0.5 + 0.5) * H - 8 + (d.dy || 0)).toFixed(1)}px)` + (d.mid ? ' translateX(-50%)' : '');
+    L.style.opacity = d.o === undefined ? 0.95 : d.o;
+  }
 }
 $('livebtn').onclick = () => setLive(!LIVE.on);
 $('lx').onclick = () => setLive(false);
-$('ltabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; LIVE.sel = b.dataset.s; liveRender(); liveApply(true); };
+$('ldemo').onclick = () => setDemo(!LIVE.demo);
+$('ltabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; LIVE.sel = b.dataset.s; LIVE.flyAt = 0; liveRender(); liveApply(null); };
 $('lfeed').onclick = e => { const b = e.target.closest('.lrow'); if (b && +b.dataset.i >= 0) focus(+b.dataset.i); };
-if (CFG.live !== false && (APP || location.protocol.startsWith('http'))) {
+if (CFG.live !== false) {
   $('livebtn').hidden = false;
+  const canRead = APP || location.protocol.startsWith('http');
   let was = ''; try { was = localStorage.getItem('lov-live'); } catch (e) {}
-  if (was) setLive(true);
+  if (!canRead) $('livebtn').onclick = () => { if (LIVE.on) setLive(false); else setDemo(true); };      // opened as a plain file: only the demo can run
+  else if (was) setLive(true);
 }
 
 // Personal additions live in custom/ (never touched by updates): custom.css restyles, custom.js can use window.__graph.
 if (CFG.custom && CFG.custom.css) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'custom/custom.css'; document.head.appendChild(l); }
-window.__graph = {S, N, hov, focus, setLayout, setTime, setPlaying, setHover, camera, controls, search: q => { $('q').value = S.q = q; doSearch(); }, selectRow, beam: () => beam};
+window.__graph = {S, N, hov, focus, setLayout, setTime, setPlaying, setHover, camera, controls, search: q => { $('q').value = S.q = q; doSearch(); }, selectRow, beam: () => beam, live: {LIVE, setLive, setDemo}};
 requestAnimationFrame(frame);
 if (CFG.custom && CFG.custom.js) { const c = document.createElement('script'); c.src = 'custom/custom.js'; document.head.appendChild(c); }
 </script>

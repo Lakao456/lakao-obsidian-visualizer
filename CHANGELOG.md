@@ -2,6 +2,13 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.4.0
+
+- Live view, livelier: spinners on notes being read (blue, clockwise) and written (amber, anticlockwise), beams from each session, links that flash, and a marker per session.
+- Files outside the vault that a session touches now show around its marker, and every step a session runs makes its marker pulse.
+- A Demo button plays made-up sessions so you can see the live view in every layout.
+- A session only counts as running while its conversation is moving.
+
 ## 0.3.0
 
 - Live view: a Live button shows which notes your running Claude Code sessions read, write and find, with one tab per session. It reads the session logs on your machine, so it uses no tokens.

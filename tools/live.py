@@ -26,15 +26,23 @@ import build_index  # noqa: E402
 
 WINDOW = 60 * 60          # sessions with activity in the last hour are listed
 ACTIVE = 120              # ... and count as running if their log changed in the last two minutes
-BACKFILL = 400 * 1024     # on first sight of a log, read this much of its end
+BACKFILL = 4 * 1024 * 1024  # on first sight of a log, read this much of its end (lines holding screenshots are large)
 MAX_LINE = 6 * 1024 * 1024
 MAX_EVENTS = 600
-MAX_REFS = 30             # paths taken from one search result or command
+MAX_REFS = 30             # paths taken from one search result
+MAX_NAMED = 12            # files taken from one command
 
 READ_TOOLS = {"Read", "NotebookRead"}
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SEARCH_TOOLS = {"Grep", "Glob", "LS"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
+# Files a shell command or another tool names. Only these kinds count, so program names and options are not mistaken for files.
+FILE_EXTS = ("md|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|toml|py|js|ts|tsx|jsx|html|css|sh|ps1|swift|rs|go|c|cpp|h|java|rb|"
+             "png|jpe?g|gif|webp|svg|psd|blend|fbx|obj|glb|mp4|mov|wav|mp3|zip|ipynb|sql|log")
+NAMED = re.compile(r"(?:(?<=[\s\"'=(:])|^)((?:~|/|[A-Za-z]:/)[^\s\"'`*?<>|;&()$,]*\.(?:%s))(?![A-Za-z0-9])" % FILE_EXTS, re.I)
+QUOTED = re.compile(r"[\"']((?:~|/|[A-Za-z]:/)[^\"'\n`*?<>|]*\.(?:%s))[\"']" % FILE_EXTS, re.I)
+STAMP = re.compile(r'"timestamp":\s*"([^"]+)"')
+SYSTEM = ("/usr/", "/bin/", "/sbin/", "/opt/", "/system/", "/library/", "/dev/", "/proc/", "/etc/", "/applications/")
 
 
 def norm(path):
@@ -76,6 +84,27 @@ class Roots:
             return out
         return []
 
+    def named(self, text):
+        """Files of any kind that a command names by full path (vault or not)."""
+        if not text:
+            return []
+        text = text[:20000]
+        if os.sep == "\\":
+            text = text.replace("\\\\", "/").replace("\\", "/")
+        else:
+            text = text.replace("\\ ", "\x00")                     # an escaped space is part of the path
+        found, seen = [], set()
+        for m in list(QUOTED.finditer(text)) + list(NAMED.finditer(text)):
+            p = norm(m.group(1).replace("\x00", " "))
+            low = p.lower()
+            if low in seen or low.startswith(SYSTEM) or "/node_modules/" in low or "/site-packages/" in low:
+                continue
+            seen.add(low)
+            found.append(p)
+            if len(found) >= MAX_NAMED:
+                break
+        return found
+
     def mentioned(self, text, cwd=""):
         """Markdown files under the roots that a command or a search result names."""
         if not text or not self.find:
@@ -113,7 +142,7 @@ def stamp(o):
     try:
         return dt.datetime.fromisoformat(str(o.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
     except ValueError:
-        return time.time()
+        return 0
 
 
 def plain(text, limit=64):
@@ -170,11 +199,29 @@ class Live:
         if last and last["s"] == sid and last["k"] == kind and last["n"] == label and last["c"] == cands and abs(t - last["t"]) < 3:
             return
         self.seq += 1
-        self.events.append({"q": self.seq, "s": sid, "t": round(t, 1), "k": kind, "c": cands, "n": label, "tool": tool})
+        folder = os.path.dirname(norm(path))
+        home = norm("~")
+        if folder.lower().startswith(home.lower() + "/"):
+            folder = "~" + folder[len(home):]
+        self.events.append({"q": self.seq, "s": sid, "t": round(t, 1), "k": kind, "c": cands, "n": label, "d": folder, "tool": tool})
+
+    def step(self, sid, t, tool, inp):
+        """A tool call that is not a file read or write: shown as a pulse on the session, with a short plain label."""
+        label = inp.get("description") if isinstance(inp.get("description"), str) else ""
+        label = plain(label or tool.split("__")[-1].replace("_", " "), 60)
+        last = self.events[-1] if self.events else None
+        if last and last["s"] == sid and last["k"] == "a" and last["n"] == label and abs(t - last["t"]) < 3:
+            return
+        self.seq += 1
+        self.events.append({"q": self.seq, "s": sid, "t": round(t, 1), "k": "a", "c": [], "n": label, "d": "", "tool": tool})
 
     def line(self, raw, info, roots):
         if len(raw) > MAX_LINE:
             return
+        if '"type":"assistant"' in raw or '"type": "assistant"' in raw or '"type":"user"' in raw or '"type": "user"' in raw:
+            m = STAMP.search(raw)                 # when the conversation last moved (the log file itself is touched more often)
+            if m:
+                info["last"] = max(info.get("last", 0), stamp({"timestamp": m.group(1)}))
         is_tool = '"tool_use"' in raw or '"tool_result"' in raw
         is_title = '-title"' in raw or '"summary"' in raw
         if not is_tool and not is_title and info.get("name") and info.get("cwd"):
@@ -215,15 +262,21 @@ class Live:
                 elif tool in WRITE_TOOLS and path:
                     self.add(sid, t, "w", path, tool, roots)
                 elif tool in SEARCH_TOOLS:
+                    self.step(sid, t, tool, inp)
                     if b.get("id"):
                         pending[b["id"]] = tool
                         while len(pending) > 40:
                             pending.pop(next(iter(pending)))
                     if path.lower().endswith(".md"):
                         self.add(sid, t, "f", path, tool, roots)
-                else:                                   # a shell command or any other tool: the notes it names
-                    for p in roots.mentioned("\n".join(v for v in inp.values() if isinstance(v, str))):
-                        self.add(sid, t, "f", p, tool, roots)
+                else:                                   # a shell command or any other tool: the files it names
+                    self.step(sid, t, tool, inp)
+                    text = "\n".join(v for k, v in inp.items() if isinstance(v, str) and k != "description")
+                    done = set()
+                    for p in roots.mentioned(text) + roots.named(text):
+                        if norm(p).lower() not in done:
+                            done.add(norm(p).lower())
+                            self.add(sid, t, "f", p, tool, roots)
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
                 tool = pending.pop(b["tool_use_id"])
                 c = b.get("content")
@@ -281,11 +334,13 @@ class Live:
                 s["name"] = info.get("title") or info.get("name") or s["name"]
             if info.get("cwd") and (main or not s["project"]):
                 s["project"] = os.path.basename(norm(info["cwd"]))
-            s["last"] = max(s["last"], round(mt, 1))
-            s["active"] = s["active"] or now - mt <= ACTIVE
+            last = min(mt, info.get("last") or 0)          # no conversation line seen = nothing happened lately
+            s["last"] = max(s["last"], round(last, 1))
+            s["active"] = s["active"] or now - last <= ACTIVE
         for path in [p for p in self.files if p not in seen]:
             del self.files[path]
         self.events = [e for e in self.events if now - e["t"] <= WINDOW * 2][-MAX_EVENTS:]
+        sessions = {k: s for k, s in sessions.items() if now - s["last"] <= WINDOW}
         for s in sessions.values():
             s["name"] = s["name"] or (s["project"] or "Session") + " " + s["id"][:6]
         if epoch != self.epoch:
@@ -335,7 +390,7 @@ def main():
     names = {s["id"]: s for s in r["sessions"]}
     for s in r["sessions"]:
         print("%s  %s  (%s)" % ("running" if s["active"] else "idle   ", s["name"], s["project"]))
-    words = {"r": "read ", "w": "wrote", "f": "found"}
+    words = {"r": "read ", "w": "wrote", "f": "used ", "a": "ran  "}
     for e in r["events"][-40:]:
         print("  %s  %s  %-40s %s" % (dt.datetime.fromtimestamp(e["t"]).strftime("%H:%M:%S"), words[e["k"]], e["n"][:40],
                                       names[e["s"]]["name"][:30]))

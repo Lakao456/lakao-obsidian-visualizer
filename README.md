@@ -46,7 +46,13 @@ To try it without your own notes: `python3 tools/build_index.py --vault sample-v
 
 ## Live view
 
-If you use Claude Code on the same machine, the **Live** button shows what its sessions are doing to your notes as it happens: one tab per session, a feed of what was read, written or found by a search, and a ring on each of those notes in the graph (amber = written, blue = read, violet = found).
+If you use Claude Code on the same machine, the **Live** button shows what its sessions are doing as it happens, in every view:
+
+- each session is a marker below the graph, with one tab per session and a feed of what it read, wrote, found and ran;
+- a note being read gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search a violet ping; a beam runs from the session to the note and the note's links flash;
+- files that are not notes in the graph (PDFs, code, Markdown written elsewhere) circle their session's marker, so a session that works outside the vault is still visible.
+
+**Demo** in the Live panel plays made-up sessions, to see all of this without waiting for a real one.
 
 It costs no tokens. Claude Code already keeps a log of every session on disk; the visualizer reads those logs, and only while the Live panel is open. Nothing is added to any conversation, and it keeps tool names and file paths only, never what was said. Set `"live": false` in `config.json` to remove it.
 

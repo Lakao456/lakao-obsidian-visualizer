@@ -206,7 +206,9 @@ def test_live(tmp):
         fh.write(line("user", [{"type": "tool_result", "tool_use_id": "t2", "content": "Projects/Watering Notes.md\nHome.md:3: drip"}]))
         fh.write(line("assistant", [{"type": "tool_use", "id": "t3", "name": "Edit", "input": {"file_path": "Projects/Seed Log.md"}}]))
         fh.write(line("assistant", [{"type": "tool_use", "id": "t4", "name": "Bash",
-                                     "input": {"command": "cat " + os.path.join(VAULT, "Areas", "Health.md").replace(" ", "\\ ")}}]))
+                                     "input": {"description": "Show the health note",
+                                               "command": "cat " + os.path.join(VAULT, "Areas", "Health.md").replace(" ", "\\ ")
+                                               + " && python make.py --out '" + os.path.join(tmp, "out", "invoice-12.pdf") + "' | /usr/bin/tee x.log"}}]))
         # the same call repeated in a bookkeeping line must not count twice
         fh.write(json.dumps({"type": "api-request", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Read",
                                                                              "input": {"file_path": note}}]}}) + "\n")
@@ -222,7 +224,11 @@ def test_live(tmp):
           and r["sessions"][0]["active"], r)
     check("live view: read, found, written, named in a command, and by a helper",
           sorted(got) == sorted([("r", "Projects/Balcony Garden"), ("f", "Projects/Watering Notes"), ("f", "Home"),
-                                 ("w", "Projects/Seed Log"), ("f", "Areas/Health"), ("w", "Reference/Reading List")]), got)
+                                 ("w", "Projects/Seed Log"), ("f", "Areas/Health"), ("w", "Reference/Reading List"),
+                                 ("a", ""), ("a", ""), ("f", "")]), got)
+    check("live view: steps carry their plain description, files outside the vault their folder",
+          any(e["k"] == "a" and e["n"] == "Show the health note" for e in r["events"])
+          and any(e["k"] == "f" and e["n"] == "invoice-12.pdf" and e["d"].replace("\\", "/").endswith("/out") for e in r["events"]), r["events"])
     again = watcher.poll(cfg, r["seq"], r["epoch"])
     check("live view sends each event once", again["events"] == [] and again["seq"] == r["seq"])
     with open(os.path.join(logs, "abc123.jsonl"), "a", encoding="utf-8") as fh:
@@ -234,7 +240,7 @@ def test_live(tmp):
     check("live view can be turned off, and says so when there are no logs", not off["ok"] and not gone["ok"])
     r2 = live.poll_with_state(cfg)
     r3 = live.poll_with_state(cfg, r2["seq"], r2["epoch"])
-    check("live view keeps its place between separate runs", len(r2["events"]) == 7 and r3["events"] == [] and r3["epoch"] == r2["epoch"])
+    check("live view keeps its place between separate runs", len(r2["events"]) == 10 and r3["events"] == [] and r3["epoch"] == r2["epoch"])
 
 
 def main():
