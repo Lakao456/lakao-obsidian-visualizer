@@ -103,7 +103,7 @@ function Start-Server($py, [bool]$visible) {
     for ($i = 0; $i -lt 240; $i++) {          # the first index of a big vault can take a while
         Start-Sleep -Milliseconds 500
         if (Test-Server) { return $true }
-        if ($i -gt 10 -and (Get-ServerProcesses).Count -eq 0) { return $false }     # it gave up (bad vault path, port taken)
+        if ($i -gt 10 -and @(Get-ServerProcesses).Count -eq 0) { return $false }     # it gave up (bad vault path, port taken)
     }
     return $false
 }
@@ -173,7 +173,7 @@ if ($SelfTest) {
     if (-not (Test-Path $Config)) { & $fail "no settings file at $Config" }
     if (-not (Start-Server $py $true)) { & $fail ("server did not start: " + (Get-LastSyncError)) }
     Write-Host "ok    server answers at $(Get-Url)"
-    if ((Get-ServerProcesses).Count -lt 1) { & $fail "could not find the server process" }
+    if (@(Get-ServerProcesses).Count -lt 1) { & $fail "could not find the server process" }
     Write-Host "ok    server process found"
     $r = Invoke-Refresh
     if (-not $r.ok) { & $fail "refresh failed: $($r.msg)" }
