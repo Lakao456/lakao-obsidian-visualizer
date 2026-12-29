@@ -102,6 +102,12 @@ def test_indexer(tmp):
     with open(os.path.join(lone, "Home.md"), "w", encoding="utf-8") as fh:
         fh.write("# Home\n")
     t2 = {n["t"] for n in index(os.path.join(tmp, "c"), vault=lone, outside_folders=[{"path": ROOT}])[1]["nodes"]}
+    check("Windows scripts are plain ASCII", all(all(b < 128 for b in open(os.path.join(ROOT, "platforms", "windows", f), "rb").read())
+                                                 for f in ("Visualizer.ps1", "install.ps1")))
+    sys.path.insert(0, os.path.join(ROOT, "platforms", "windows"))
+    import make_icon
+    blob = make_icon.ico(sizes=(16, 32))
+    check("Windows icon is a valid .ico", blob[:6] == b"\x00\x00\x01\x00\x02\x00" and len(blob) == 6 + 32 + (40 + 16 * 16 * 4 + 16 * 4) + (40 + 32 * 32 * 4 + 32 * 4))
     check("marked folders are left out of outside scans", "CONFIG" in t2 and "Balcony Garden" not in t2)
 
 

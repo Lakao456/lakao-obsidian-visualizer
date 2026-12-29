@@ -21,3 +21,20 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python tests/smoke_test.py
+      - name: Windows tray app self-test (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP "lov.json"
+          @{ vault = (Join-Path $env:GITHUB_WORKSPACE "sample-vault"); data_dir = (Join-Path $env:RUNNER_TEMP "lov-data"); check_updates = $false } | ConvertTo-Json | Out-File -Encoding ascii $cfg
+          ./platforms/windows/install.ps1
+          if (-not (Test-Path ./platforms/windows/build/visualizer.ico)) { throw "icon not written" }
+          ./platforms/windows/Visualizer.ps1 -SelfTest -Config $cfg -Port 8797
+          ./platforms/windows/install.ps1 -Uninstall
+      - name: Windows tray app self-test (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP "lov51.json"
+          @{ vault = (Join-Path $env:GITHUB_WORKSPACE "sample-vault"); data_dir = (Join-Path $env:RUNNER_TEMP "lov-data51"); check_updates = $false } | ConvertTo-Json | Out-File -Encoding ascii $cfg
+          ./platforms/windows/Visualizer.ps1 -SelfTest -Config $cfg -Port 8798

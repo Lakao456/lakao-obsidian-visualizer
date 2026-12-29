@@ -2,6 +2,11 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.2.0
+
+- Windows: a tray app with a Start menu shortcut, Refresh Now, Start at Login and Quit (`platforms/windows/`). New and only machine-tested so far.
+- `platforms/windows/SETUP_WINDOWS.md`: a setup file to hand to Claude on a PC.
+
 ## 0.1.1
 
 - Folders view: notes outside the search results stay visible as small dots.

@@ -4,6 +4,7 @@ data/
 custom/
 # Build output and noise
 platforms/mac/build/
+platforms/windows/build/
 __pycache__/
 *.pyc
 .DS_Store

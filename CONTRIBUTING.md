@@ -33,4 +33,4 @@ Installs notice the new commit on their channel within a few hours and show the 
 
 The core is the same on every platform, so a port is only the platform-specific wrapper: a native window, a tray icon, an installer. Put it in `platforms/<name>/` with its own README, keep the core working without it, and do not change core behaviour for one platform. `platforms/mac/` is the model: it wraps the same `web/` and `tools/build_index.py`, and adds nothing the browser route lacks except the window and the menu bar icon.
 
-For Windows, see `platforms/windows/README.md` for what already works and what a port could add.
+`platforms/windows/` is the Windows tray app; its README lists the known gaps. Its scripts are checked on GitHub's Windows runners by `Visualizer.ps1 -SelfTest`.
