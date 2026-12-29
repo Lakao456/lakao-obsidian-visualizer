@@ -56,7 +56,6 @@ DEFAULTS = {
     "ignore": [],                   # folders (relative to the vault) to leave out
     "outside_folders": [],          # [{"path": "~/Code", "group": "Work"}]: .md files outside the vault
     "live": True,                   # the Live panel: which notes running Claude Code sessions touch (reads their logs, no tokens)
-    "live_panel": "auto",           # where the Live panel sits: left (a tab in the left column), right (floating), auto (left on small screens)
     "live_dir": "",                 # where Claude Code keeps its session logs; empty = ~/.claude/projects
 }
 
@@ -434,7 +433,6 @@ def build(cfg, out_dir=None, log=print):
                        "js": os.path.exists(os.path.join(custom, "custom.js"))},
             "version": version(),
             "live": bool(cfg.get("live", True)),
-            "livePanel": cfg.get("live_panel") if cfg.get("live_panel") in ("left", "right") else "auto",
         },
         "minDay": min(days),
         "maxDay": max(max(days), max(n["u"] for n in nodes)),

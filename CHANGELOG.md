@@ -2,9 +2,15 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.4.2
+
+- The left column now has two tabs on every screen: **Search** and **Live**. The Live tab turns the live view on and shows its log; the Live button in the top bar and the floating panel on the right are gone, so nothing covers the graph. Going back to Search leaves the live view running; × turns it off.
+- The view switcher (Map, Folders, Timeline, Galaxy 3D, Helix 3D) sits at the top centre.
+- `live_panel` from 0.4.1 is removed (it is ignored if set).
+
 ## 0.4.1
 
-- Live panel no longer covers the graph on small screens: it becomes a tab in the left column, next to Search. On large windows it still floats on the right. The ⇄ button in the panel, or `live_panel` in `config.json`, chooses.
+- Live panel moved into the left column on small screens.
 
 ## 0.4.0
 

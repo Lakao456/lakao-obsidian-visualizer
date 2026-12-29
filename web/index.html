@@ -48,6 +48,10 @@
   .ring{background:none!important;border:1.5px solid currentColor}
 
   #top{top:14px;left:14px;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 14px}
+  /* the views sit on their own at the top centre; they step aside when the note is opened wide or the window is narrow */
+  #viewbar{top:14px;left:50%;transform:translateX(-50%);padding:6px;z-index:2}
+  body:has(#note.show.wide) #viewbar{left:auto;right:calc(min(700px,48vw) + 28px);transform:none}
+  @media (max-width:1180px){#viewbar,body:has(#note.show.wide) #viewbar{top:auto;bottom:76px;left:50%;right:auto;transform:translateX(-50%)}}
 
   /* ---- left: search first, explore when idle ---- */
   #left{top:66px;left:14px;bottom:76px;width:var(--leftw);display:flex;flex-direction:column;overflow:hidden}
@@ -193,27 +197,19 @@
   #updtxt{white-space:pre-wrap;max-height:260px;overflow:auto;color:var(--text)}
   #updbox .row{display:flex;gap:8px;margin-top:12px}
   #updbox .row button{padding:6px 12px;border-radius:6px;background:rgba(255,255,255,.08);color:var(--text)}
-  #livebtn{display:flex;gap:6px;align-items:center;padding:5px 10px;border-radius:6px;color:var(--dim);font-size:12px;white-space:nowrap}
-  #livebtn:hover{color:#fff;background:rgba(255,255,255,.08)}
-  #livebtn i,.ltabs i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
-  #livebtn.on{color:#fff;background:rgba(255,255,255,.1)}
-  #livebtn.on i,.ltabs i.run{background:#5ee08a;box-shadow:0 0 8px rgba(94,224,138,.8);animation:lovpulse 1.6s ease-in-out infinite}
+  .ltabs i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+  .ltabs i.run,#ltop button.run i{background:#5ee08a;box-shadow:0 0 8px rgba(94,224,138,.8);animation:lovpulse 1.6s ease-in-out infinite}
   @keyframes lovpulse{50%{opacity:.45}}
-  #live{top:14px;right:14px;width:340px;max-height:min(46vh,460px);display:none;flex-direction:column;overflow:hidden;z-index:3}
-  #live.show{display:flex}
-  #note.show ~ #live{right:408px}
-  #note.show.wide ~ #live{right:calc(min(700px,48vw) + 28px)}
-  /* live panel docked in the left column (small screens): a Search | Live tab strip appears on top */
+  /* the left column has two tabs, Search and Live; Live turns the live view on and shows its log */
   #ltop{display:none;gap:2px;padding:8px 10px 0;flex:none}
   #left.haslive #ltop{display:flex}
   #ltop button{flex:1;padding:6px 0;border-radius:6px;color:var(--dim);font-weight:500;display:flex;gap:6px;align-items:center;justify-content:center}
   #ltop button:hover{color:var(--text)}
   #ltop button.on{background:rgba(255,255,255,.1);color:#fff}
-  #ltop i{width:7px;height:7px;border-radius:50%;background:#5ee08a;box-shadow:0 0 8px rgba(94,224,138,.8);animation:lovpulse 1.6s ease-in-out infinite}
-  #left > #live{position:static;display:none;flex:1;width:auto;max-height:none;min-height:0;border:0;border-radius:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #ltop i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+  #live{display:none;flex:1;min-height:0;flex-direction:column;overflow:hidden}
   #left.livetab > #live{display:flex}
   #left.livetab > :not(#ltop):not(#live){display:none !important}
-  #live .lh button#ldock{font-size:13px}
   #live .lh{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 14px;flex:none}
   #live .lh b{font-weight:600;color:#fff;flex:1}
   #live .lh label{font-size:11px;color:var(--dim);display:flex;gap:5px;align-items:center}
@@ -233,7 +229,7 @@
   .ltabs button:hover{color:var(--text)}
   .ltabs button.on{background:rgba(255,255,255,.1);color:#fff}
   #lsub{padding:0 14px 8px;font:11px var(--mono);color:var(--faint);flex:none;border-bottom:1px solid var(--line)}
-  #lfeed{overflow-y:auto;flex:1;min-height:40px}
+  #lfeed{overflow-y:auto;flex:1;min-height:40px;scrollbar-width:thin;scrollbar-color:#2a3044 transparent}
   .lrow{display:flex;gap:8px;align-items:baseline;width:100%;text-align:left;padding:5px 14px;font-size:12px}
   .lrow:hover{background:rgba(255,255,255,.05)}
   .lrow time{font:10px var(--mono);color:var(--faint);flex:none}
@@ -261,6 +257,12 @@
 
 <div id="top" class="panel">
   <h1 id="vname">Vault</h1>
+  <button id="sync" title="Read the vault again now"><span id="syncico">↻</span><span id="synclbl">Refresh</span></button>
+  <button id="upd" hidden title="A newer version is available"></button>
+  <span id="ver"></span>
+</div>
+
+<div id="viewbar" class="panel">
   <div class="tabs" id="layouts">
     <button data-l="map" class="on" title="Flat map: notes pulled together by their links">Map</button>
     <button data-l="folders" title="Folders: notes inside the boxes of their directories and sub-directories">Folders</button>
@@ -268,14 +270,10 @@
     <button data-l="galaxy" title="The link map in 3D">Galaxy 3D</button>
     <button data-l="helix" title="Time as a 3D spiral, one turn per month">Helix 3D</button>
   </div>
-  <button id="sync" title="Read the vault again now"><span id="syncico">↻</span><span id="synclbl">Refresh</span></button>
-  <button id="livebtn" hidden title="Live: see which notes your running Claude Code sessions read, write and find. Reads their logs on this machine; uses no tokens."><i></i>Live</button>
-  <button id="upd" hidden title="A newer version is available"></button>
-  <span id="ver"></span>
 </div>
 
 <div id="left" class="panel">
-  <div id="ltop"><button data-t="search" class="on">Search</button><button data-t="live"><i></i>Live</button></div>
+  <div id="ltop"><button data-t="search" class="on">Search</button><button data-t="live" title="Live: see which notes your running Claude Code sessions read, write and find. Reads their logs on this machine; uses no tokens."><i></i>Live</button></div>
   <div id="sbox"><input id="q" type="text" placeholder="Search every note…   press /" autocomplete="off" spellcheck="false"><button id="qx" title="Clear search">×</button></div>
   <div id="smeta"><div id="pills"></div><span id="scount"></span>
     <div class="tabs" id="sorts">
@@ -301,6 +299,13 @@
     <div class="idle"><div class="eyebrow">Building a search</div>
     <div class="tip">Click a group, type, status or word above and it becomes a condition in the search box. Keep clicking or typing to add more: different fields combine with <b>and</b>, two values of one field with <b>or</b>. <code>"exact phrase"</code> · <code>-word</code> to exclude · <code>group:work</code> · <code>type:project</code> · <code>status:active</code> · <code>tag:idea</code> · <code>folder:"projects/site"</code> · <code>is:outside</code>. <b>Lines by date</b> lists every matching line as a timeline.</div></div>
   </div>
+  <div id="live">
+    <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
+    <div class="ltabs" id="ltabs"></div>
+    <div id="lsub"></div>
+    <div id="lfeed"></div>
+    <div id="lfoot"><i style="color:#6bd1ff">↻ read</i> · <i style="color:var(--accent)">↺ written</i> · <i style="color:#c7b8ff">◎ found or used</i><br>Read from the session logs on this machine. Uses no tokens.</div>
+  </div>
 </div>
 
 <div id="note" class="panel">
@@ -321,13 +326,6 @@
   <div id="nbody"></div>
 </div>
 
-<div id="live" class="panel">
-  <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="ldock" title="Move this panel: a tab in the left column, or floating on the right">⇄</button><button id="lx" title="Close the live view">×</button></div>
-  <div class="ltabs" id="ltabs"></div>
-  <div id="lsub"></div>
-  <div id="lfeed"></div>
-  <div id="lfoot"><i style="color:#6bd1ff">↻ read</i> · <i style="color:var(--accent)">↺ written</i> · <i style="color:#c7b8ff">◎ found or used</i><br>Read from the session logs on this machine. Uses no tokens.</div>
-</div>
 
 <div id="time" class="panel">
   <button id="play" title="Replay how the vault grew">▶</button>
@@ -1781,35 +1779,20 @@ async function livePoll() {
   LIVE.timer = setTimeout(livePoll, document.hidden ? 8000 : 2000);
 }
 function liveReset() { LIVE.events = []; LIVE.list = []; LIVE.ids = []; LIVE.beams = []; LIVE.sessions = []; LIVE.hubs.clear(); LIVE.slots.clear(); LIVE.beat.clear(); LIVE.epoch = ''; LIVE.seq = 0; LIVE.msg = ''; }
-// Where the panel sits: a tab in the left column on small screens, floating on the right on large ones.
-// "live_panel" in config.json sets the default (auto, left, right); the ⇄ button in the panel overrides it on this machine.
-function liveDocked() {
-  let pref = ''; try { pref = localStorage.getItem('lov-live-panel') || ''; } catch (e) {}
-  pref = pref || CFG.livePanel || 'auto';
-  return pref === 'left' || (pref !== 'right' && innerWidth < 2000);
-}
+// The left column has two tabs. Search is the usual column; Live turns the live view on and shows its log.
+// Going back to Search leaves the live view running (the dot on the tab stays lit); × in the log turns it off.
 function setLeftTab(t) {
-  const live = t === 'live' && $('left').classList.contains('haslive');
+  const live = t === 'live' && CFG.live !== false;
+  if (live && !LIVE.on) { if (APP || location.protocol.startsWith('http')) setLive(true); else setDemo(true); }   // opened as a plain file: only the demo can run
   $('left').classList.toggle('livetab', live);
   document.querySelectorAll('#ltop button').forEach(b => b.classList.toggle('on', (b.dataset.t === 'live') === live));
 }
-function livePlace(show) {
-  const dock = LIVE.on && liveDocked(), el = $('live'), was = el.parentNode === $('left');
-  if (dock && !was) $('left').appendChild(el);
-  else if (!dock && was) $('note').after(el);
-  $('left').classList.toggle('haslive', dock);
-  if (!dock) $('left').classList.remove('livetab');
-  else if (show || !was) setLeftTab('live');
-  $('ldock').title = dock ? 'Float this panel on the right instead' : 'Move this panel into a tab in the left column';
-}
 $('ltop').onclick = e => { const b = e.target.closest('button'); if (b) setLeftTab(b.dataset.t); };
-$('ldock').onclick = () => { try { localStorage.setItem('lov-live-panel', liveDocked() ? 'right' : 'left'); } catch (e) {} livePlace(true); };
-addEventListener('resize', () => { if (LIVE.on) livePlace(false); });
 addEventListener('keydown', e => { if (e.key === '/' && $('left').classList.contains('livetab')) setLeftTab('search'); }, true);   // "/" always reaches the search box
 function setLive(on) {
   LIVE.on = on;
-  livePlace(on);
-  $('livebtn').classList.toggle('on', on); $('live').classList.toggle('show', on); fxPts.visible = fxLines.visible = on;
+  document.querySelector('#ltop [data-t=live]').classList.toggle('run', on);
+  if (!on) setLeftTab('search'); fxPts.visible = fxLines.visible = on;
   try { localStorage.setItem('lov-live', on ? '1' : ''); } catch (e) {}
   clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
   if (on) { liveRender(); if (LIVE.demo) demoTick(); else livePoll(); }
@@ -1940,17 +1923,14 @@ function liveFrame(dt, t) {
     L.style.opacity = d.o === undefined ? 0.95 : d.o;
   }
 }
-$('livebtn').onclick = () => setLive(!LIVE.on);
 $('lx').onclick = () => setLive(false);
 $('ldemo').onclick = () => setDemo(!LIVE.demo);
 $('ltabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; LIVE.sel = b.dataset.s; LIVE.flyAt = 0; liveRender(); liveApply(null); };
 $('lfeed').onclick = e => { const b = e.target.closest('.lrow'); if (b && +b.dataset.i >= 0) focus(+b.dataset.i); };
 if (CFG.live !== false) {
-  $('livebtn').hidden = false;
-  const canRead = APP || location.protocol.startsWith('http');
+  $('left').classList.add('haslive');
   let was = ''; try { was = localStorage.getItem('lov-live'); } catch (e) {}
-  if (!canRead) $('livebtn').onclick = () => { if (LIVE.on) setLive(false); else setDemo(true); };      // opened as a plain file: only the demo can run
-  else if (was) setLive(true);
+  if (was && (APP || location.protocol.startsWith('http'))) setLeftTab('live');
 }
 
 // Personal additions live in custom/ (never touched by updates): custom.css restyles, custom.js can use window.__graph.

@@ -46,7 +46,7 @@ To try it without your own notes: `python3 tools/build_index.py --vault sample-v
 
 ## Live view
 
-If you use Claude Code on the same machine, the **Live** button shows what its sessions are doing as it happens, in every view:
+If you use Claude Code on the same machine, the **Live** tab, next to Search in the left column, shows what its sessions are doing as it happens, in every view:
 
 - each session is a marker below the graph, with one tab per session and a feed of what it read, wrote, found and ran;
 - a note being read gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search a violet ping; a beam runs from the session to the note and the note's links flash;

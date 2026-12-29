@@ -94,8 +94,6 @@ def test_indexer(tmp):
     check("group colour and label passed to the page", data["cfg"]["groupLabel"] == "Area"
           and {"name": "Making", "color": "#123456"} in data["cfg"]["groups"])
     check("unknown views dropped", data["cfg"]["views"] == ["map", "galaxy"])
-    check("live panel setting passed to the page", data["cfg"]["livePanel"] == "auto"
-          and index(os.path.join(tmp, "lp"), live_panel="left")[1]["cfg"]["livePanel"] == "left")
     check("outside folder files become ghosts", data["ghosts"] >= 2 and nodes["CONFIG"]["g"] == 1 and nodes["CONFIG"]["b"] == "Making")
 
     # the repo listed as an outside folder: the sample vault (made-up dates) must stay out

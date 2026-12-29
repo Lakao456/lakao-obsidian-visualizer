@@ -285,7 +285,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func runSelfTest() {
         let js = "JSON.stringify({graph: !!window.__graph, notes: window.VAULT ? VAULT.nodes.length : 0, text: !!window.VAULT_TEXT, rev: window.VAULT && VAULT.rev, sync: (document.getElementById('synclbl') || {}).textContent, err: (document.getElementById('err') || {}).textContent, live: (document.getElementById('lsub') || {}).textContent, liveTabs: document.querySelectorAll('#ltabs button').length, liveMsg: (document.getElementById('lnone') || {}).textContent || '', app: !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.sbg)})"
         // press the page's own refresh button first, then wait for the round trip
-        web.evaluateJavaScript("window.__mark = 1; var lb = document.getElementById('livebtn'); if (lb && !lb.classList.contains('on')) lb.click(); document.getElementById('sync').click()", completionHandler: nil)
+        web.evaluateJavaScript("window.__mark = 1; var lb = document.querySelector('#ltop [data-t=live]'); if (lb && !lb.classList.contains('run')) lb.click(); document.getElementById('sync').click()", completionHandler: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self.finishSelfTest(js.replacingOccurrences(of: "JSON.stringify({", with: "JSON.stringify({kept: window.__mark === 1, busy: document.getElementById('sync').classList.contains('busy'), ")) }
     }
     func finishSelfTest(_ js: String) {
