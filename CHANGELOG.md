@@ -2,6 +2,10 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.4.1
+
+- Live panel no longer covers the graph on small screens: it becomes a tab in the left column, next to Search. On large windows it still floats on the right. The ⇄ button in the panel, or `live_panel` in `config.json`, chooses.
+
 ## 0.4.0
 
 - Live view, livelier: spinners on notes being read (blue, clockwise) and written (amber, anticlockwise), beams from each session, links that flash, and a marker per session.

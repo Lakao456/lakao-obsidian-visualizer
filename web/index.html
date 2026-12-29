@@ -203,6 +203,17 @@
   #live.show{display:flex}
   #note.show ~ #live{right:408px}
   #note.show.wide ~ #live{right:calc(min(700px,48vw) + 28px)}
+  /* live panel docked in the left column (small screens): a Search | Live tab strip appears on top */
+  #ltop{display:none;gap:2px;padding:8px 10px 0;flex:none}
+  #left.haslive #ltop{display:flex}
+  #ltop button{flex:1;padding:6px 0;border-radius:6px;color:var(--dim);font-weight:500;display:flex;gap:6px;align-items:center;justify-content:center}
+  #ltop button:hover{color:var(--text)}
+  #ltop button.on{background:rgba(255,255,255,.1);color:#fff}
+  #ltop i{width:7px;height:7px;border-radius:50%;background:#5ee08a;box-shadow:0 0 8px rgba(94,224,138,.8);animation:lovpulse 1.6s ease-in-out infinite}
+  #left > #live{position:static;display:none;flex:1;width:auto;max-height:none;min-height:0;border:0;border-radius:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #left.livetab > #live{display:flex}
+  #left.livetab > :not(#ltop):not(#live){display:none !important}
+  #live .lh button#ldock{font-size:13px}
   #live .lh{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 14px;flex:none}
   #live .lh b{font-weight:600;color:#fff;flex:1}
   #live .lh label{font-size:11px;color:var(--dim);display:flex;gap:5px;align-items:center}
@@ -264,6 +275,7 @@
 </div>
 
 <div id="left" class="panel">
+  <div id="ltop"><button data-t="search" class="on">Search</button><button data-t="live"><i></i>Live</button></div>
   <div id="sbox"><input id="q" type="text" placeholder="Search every note…   press /" autocomplete="off" spellcheck="false"><button id="qx" title="Clear search">×</button></div>
   <div id="smeta"><div id="pills"></div><span id="scount"></span>
     <div class="tabs" id="sorts">
@@ -310,7 +322,7 @@
 </div>
 
 <div id="live" class="panel">
-  <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
+  <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="ldock" title="Move this panel: a tab in the left column, or floating on the right">⇄</button><button id="lx" title="Close the live view">×</button></div>
   <div class="ltabs" id="ltabs"></div>
   <div id="lsub"></div>
   <div id="lfeed"></div>
@@ -1769,8 +1781,34 @@ async function livePoll() {
   LIVE.timer = setTimeout(livePoll, document.hidden ? 8000 : 2000);
 }
 function liveReset() { LIVE.events = []; LIVE.list = []; LIVE.ids = []; LIVE.beams = []; LIVE.sessions = []; LIVE.hubs.clear(); LIVE.slots.clear(); LIVE.beat.clear(); LIVE.epoch = ''; LIVE.seq = 0; LIVE.msg = ''; }
+// Where the panel sits: a tab in the left column on small screens, floating on the right on large ones.
+// "live_panel" in config.json sets the default (auto, left, right); the ⇄ button in the panel overrides it on this machine.
+function liveDocked() {
+  let pref = ''; try { pref = localStorage.getItem('lov-live-panel') || ''; } catch (e) {}
+  pref = pref || CFG.livePanel || 'auto';
+  return pref === 'left' || (pref !== 'right' && innerWidth < 2000);
+}
+function setLeftTab(t) {
+  const live = t === 'live' && $('left').classList.contains('haslive');
+  $('left').classList.toggle('livetab', live);
+  document.querySelectorAll('#ltop button').forEach(b => b.classList.toggle('on', (b.dataset.t === 'live') === live));
+}
+function livePlace(show) {
+  const dock = LIVE.on && liveDocked(), el = $('live'), was = el.parentNode === $('left');
+  if (dock && !was) $('left').appendChild(el);
+  else if (!dock && was) $('note').after(el);
+  $('left').classList.toggle('haslive', dock);
+  if (!dock) $('left').classList.remove('livetab');
+  else if (show || !was) setLeftTab('live');
+  $('ldock').title = dock ? 'Float this panel on the right instead' : 'Move this panel into a tab in the left column';
+}
+$('ltop').onclick = e => { const b = e.target.closest('button'); if (b) setLeftTab(b.dataset.t); };
+$('ldock').onclick = () => { try { localStorage.setItem('lov-live-panel', liveDocked() ? 'right' : 'left'); } catch (e) {} livePlace(true); };
+addEventListener('resize', () => { if (LIVE.on) livePlace(false); });
+addEventListener('keydown', e => { if (e.key === '/' && $('left').classList.contains('livetab')) setLeftTab('search'); }, true);   // "/" always reaches the search box
 function setLive(on) {
   LIVE.on = on;
+  livePlace(on);
   $('livebtn').classList.toggle('on', on); $('live').classList.toggle('show', on); fxPts.visible = fxLines.visible = on;
   try { localStorage.setItem('lov-live', on ? '1' : ''); } catch (e) {}
   clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
