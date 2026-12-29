@@ -332,7 +332,7 @@
   <span id="date"></span>
   <input id="slider" type="range" step="1">
   <span id="count"></span>
-  <label class="chk"><input id="daily" type="checkbox" checked>Daily notes</label>
+  <label class="chk"><input id="daily" type="checkbox">Daily notes</label>
   <label class="chk" title="Markdown files that live outside the vault"><input id="ghosts" type="checkbox" checked>Outside files</label>
   <label class="chk"><input id="spin" type="checkbox">Rotate 3D</label>
 </div>
@@ -756,7 +756,7 @@ scene.add(fxLines, fxPts);
 
 // ---------- state ----------
 const S = {
-  layout: 'map', mode: 'brand', tNow: DAY1, playing: false, daily: true, ghosts: true,
+  layout: 'map', mode: 'brand', tNow: DAY1, playing: false, daily: !!CFG.dailyOn, ghosts: true,
   focus: -1, hover: -1, hl: null, live: null,
   q: '', Q: null, hits: [], hitSet: new Set(), rows: [], sel: -1, searchOn: false, sort: 'rel', ms: 0, markRe: null,
   tab: 'links', hist: [], hpos: -1,
@@ -1354,6 +1354,7 @@ function setPlaying(on) { S.playing = on; $('play').textContent = on ? '❚❚' 
 $('slider').min = DAY0; $('slider').max = DAY1;
 $('slider').oninput = e => { setPlaying(false); setTime(+e.target.value); };
 $('play').onclick = () => setPlaying(!S.playing);
+$('daily').checked = S.daily;
 $('daily').onchange = e => { S.daily = e.target.checked; toggles(); };
 $('ghosts').onchange = e => { S.ghosts = e.target.checked; toggles(); };
 

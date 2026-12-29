@@ -433,6 +433,7 @@ def build(cfg, out_dir=None, log=print):
                        "js": os.path.exists(os.path.join(custom, "custom.js"))},
             "version": version(),
             "live": bool(cfg.get("live", True)),
+            "dailyOn": bool(cfg["daily"].get("show", False)),
         },
         "minDay": min(days),
         "maxDay": max(max(days), max(n["u"] for n in nodes)),

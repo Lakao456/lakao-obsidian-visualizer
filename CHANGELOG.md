@@ -6,6 +6,7 @@ The newest section is shown in the page's update prompt.
 
 - The left column now has two tabs on every screen: **Search** and **Live**. The Live tab turns the live view on and shows its log; the Live button in the top bar and the floating panel on the right are gone, so nothing covers the graph. Going back to Search leaves the live view running; × turns it off.
 - The view switcher (Map, Folders, Timeline, Galaxy 3D, Helix 3D) sits at the top centre.
+- Daily notes start hidden. Tick **Daily notes** to see them, or set `"daily": {"show": true}` to start with them shown.
 - `live_panel` from 0.4.1 is removed (it is ignored if set).
 
 ## 0.4.1

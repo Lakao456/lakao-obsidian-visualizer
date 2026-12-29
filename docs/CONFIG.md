@@ -48,7 +48,7 @@ A rule is `{"name": "Work", "path": "Work", "color": "#5b9dff"}`. `path` is a fo
 "daily": {"folders": ["Journal"], "types": ["daily"]}
 ```
 
-Notes in these folders, with these types, or with a file name that is exactly a date (`2026-05-20.md`) count as daily notes. They have their own on/off switch in the page and pull less on the map.
+Notes in these folders, with these types, or with a file name that is exactly a date (`2026-05-20.md`) count as daily notes. They have their own on/off switch in the page and pull less on the map. The switch starts off; add `"show": true` to start with them shown.
 
 ## Outside folders
 

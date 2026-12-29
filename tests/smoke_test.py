@@ -94,6 +94,8 @@ def test_indexer(tmp):
     check("group colour and label passed to the page", data["cfg"]["groupLabel"] == "Area"
           and {"name": "Making", "color": "#123456"} in data["cfg"]["groups"])
     check("unknown views dropped", data["cfg"]["views"] == ["map", "galaxy"])
+    check("daily notes start hidden unless asked for", data["cfg"]["dailyOn"] is False
+          and index(os.path.join(tmp, "dn"), daily={"show": True})[1]["cfg"]["dailyOn"] is True)
     check("outside folder files become ghosts", data["ghosts"] >= 2 and nodes["CONFIG"]["g"] == 1 and nodes["CONFIG"]["b"] == "Making")
 
     # the repo listed as an outside folder: the sample vault (made-up dates) must stay out
