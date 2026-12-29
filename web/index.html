@@ -1367,7 +1367,8 @@ function frame(now) {
 
   const hl = S.hl, hs = hov.set, pulse = 1 + Math.sin(t * 3) * 0.08, arrive = 1.1 * Math.exp(-Math.max(0, t - arriveT) * 3.5);
   sizeMul += (SIZE[S.layout] - sizeMul) * kv;
-  const blurBase = flat ? 0.9 : 0.5;
+  const inFold = S.layout === 'folders';
+  const blurBase = inFold ? 0.12 : flat ? 0.9 : 0.5;   // in Folders the other notes stay as small sharp dots, so every box still shows what it holds
   for (let i = 0; i < n; i++) {
     const d = N[i], inF = !hl || hl.has(i) || (hs !== null && hs.has(i));
     vis[i] += ((shown(i) ? 1 : 0) - vis[i]) * kv;
@@ -1375,7 +1376,7 @@ function frame(now) {
     const born = S.playing ? Math.max(0, 1 - (S.tNow - d.c) / 5) : 0;   // new notes flash during the replay
     sizeAttr[i] = base[i] * sizeMul * vis[i] * (1 + born * 1.2) * (i === S.focus ? 1.5 * pulse + (riding ? 0 : arrive) : i === S.hover ? 1.3 : 1);
     blurAttr[i] = (1 - hla[i]) * blurBase;
-    alphaAttr[i] = Math.min(1, (rec[i] + born) * (0.5 + 0.5 * hla[i])) * vis[i] * (d.g ? 0.85 : 1);
+    alphaAttr[i] = Math.min(1, (rec[i] + born) * (0.5 + 0.5 * hla[i])) * (inFold ? 1 - 0.3 * (1 - hla[i]) : 1) * vis[i] * (d.g ? 0.85 : 1);
   }
   const idle = hl ? 0.01 : IDLE[S.layout];
   for (let e = 0; e < m; e++) {

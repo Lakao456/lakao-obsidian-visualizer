@@ -56,6 +56,8 @@ Notes in these folders, with these types, or with a file name that is exactly a 
 
 Markdown files that live outside the vault (READMEs, exported documents) are shown as hollow "ghost" notes, linked to the vault note that shares their folder's name. Folders that are not connected at the time are skipped, so paths on external drives can stay listed.
 
+To leave one folder out of these scans, put an empty file named `.visualizer-ignore` in it. The repository's `sample-vault/` has one, because its notes carry made-up dates.
+
 ## Your own look and additions
 
 - `custom/custom.css` is loaded after the page's own styles.

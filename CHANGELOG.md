@@ -2,6 +2,11 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.1.1
+
+- Folders view: notes outside the search results stay visible as small dots.
+- Outside folders: a folder holding a `.visualizer-ignore` file is left out. The sample vault has one, so its made-up dates no longer stretch the timeline when the repository sits inside a scanned folder.
+
 ## 0.1.0 — first draft
 
 - Map, Folders and Timeline views, plus optional Galaxy 3D and Helix 3D.

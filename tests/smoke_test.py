@@ -96,6 +96,14 @@ def test_indexer(tmp):
     check("unknown views dropped", data["cfg"]["views"] == ["map", "galaxy"])
     check("outside folder files become ghosts", data["ghosts"] >= 2 and nodes["CONFIG"]["g"] == 1 and nodes["CONFIG"]["b"] == "Making")
 
+    # the repo listed as an outside folder: the sample vault (made-up dates) must stay out
+    lone = os.path.join(tmp, "lone-vault")
+    os.makedirs(lone)
+    with open(os.path.join(lone, "Home.md"), "w", encoding="utf-8") as fh:
+        fh.write("# Home\n")
+    t2 = {n["t"] for n in index(os.path.join(tmp, "c"), vault=lone, outside_folders=[{"path": ROOT}])[1]["nodes"]}
+    check("marked folders are left out of outside scans", "CONFIG" in t2 and "Balcony Garden" not in t2)
+
 
 def free_port():
     s = socket.socket()

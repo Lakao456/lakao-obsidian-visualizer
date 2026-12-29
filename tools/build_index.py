@@ -24,6 +24,7 @@ from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {"node_modules", "site-packages", "venv", "__pycache__", "Library", "dist", "build"}
+SKIP_MARKER = ".visualizer-ignore"   # an outside folder holding this file is left out (the sample vault has one: its dates are made up)
 GENERIC = {"readme", "changelog", "license", "claude", "notes", "index", "todo", "skill", "agents", "contributing"}
 MAX_OUTSIDE = 3000          # safety cap on files from outside folders
 MAX_FILE = 600_000          # bytes; bigger .md files are skipped
@@ -221,7 +222,8 @@ def add_outside_files(cfg, groups, nodes, bodies, links, by_name, by_path, notes
     for root, group in outside_roots(cfg, log):
         for cur, dirs, files in os.walk(root):
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS
-                             and os.path.realpath(os.path.join(cur, d)) != vault)
+                             and os.path.realpath(os.path.join(cur, d)) != vault
+                             and not os.path.exists(os.path.join(cur, d, SKIP_MARKER)))
             for f in sorted(files):
                 full = os.path.join(cur, f)
                 if not f.endswith(".md") or full in seen or added >= MAX_OUTSIDE:
