@@ -1660,8 +1660,8 @@ const liveWord = e => e.k === 'w' ? 'wrote' : e.k === 'r' ? 'read' : e.k === 'a'
 let INC = null;
 const inc = i => { if (!INC) { INC = Array.from({length: n}, () => []); for (let e = 0; e < m; e++) { INC[E[e][0]].push(e); INC[E[e][1]].push(e); } } return INC[i]; };
 
-// Where the markers sit: a grid below whatever the current view shows (the panels cover the sides). Every session gets
-// its own cell, wide enough for the files that circle it. The helper agents a session started sit on a ring around it.
+// Where the markers sit: on an orbit around whatever the current view shows, evenly spaced, so each session has its own
+// stretch of it and the files that circle it have room. The helper agents a session started sit on a ring around it.
 function liveBox() {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z = 0, k = 0;
   const A = layoutArr();
@@ -1675,31 +1675,38 @@ function liveHubs(dt, t) {
   const kids = new Map();
   for (const s of LIVE.sessions) if (s.parent) { const a = kids.get(s.parent) || []; if (a.length < 8) a.push(s); kids.set(s.parent, a); }
   const u = LIVE.u = clamp(B.w / 1400, 0.45, 0.8);      // the grid is sized to the view it sits under
-  const any = mains.some(s => kids.has(s.id)), gap = (any ? 400 : 260) * u, rowH = gap * 0.9, R = 130 * u, len = mains.length;
-  const cols = Math.max(1, Math.min(len, Math.max(Math.ceil(Math.sqrt(len)), Math.round(B.w * 1.4 / gap)))), rows = Math.ceil(len / cols);
-  const top = B.y0 - Math.max(80 * u, B.h * 0.14) - (any ? 120 : 30) * u, k = 1 - Math.exp(-dt * 4), keep = new Set();
+  const any = mains.some(s => kids.has(s.id)), gap = (any ? 400 : 260) * u, R = 130 * u, len = mains.length;
+  const cy = (B.y0 + B.y1) / 2, pad = (any ? 210 : 110) * u, k = 1 - Math.exp(-dt * 4), keep = new Set();
+  // an ellipse just outside the view; grown if the sessions would not fit on it
+  let rx = B.w / 2 + pad + (S.layout === 'timeline' ? 160 : 0), ry = B.h / 2 + pad;      // the timeline has lane names to the left of its notes
+  const M = 240, arc = (rx, ry) => { const L = [0]; for (let i = 1; i <= M; i++) { const a0 = (i - 1) / M * Math.PI * 2, a1 = i / M * Math.PI * 2; L.push(L[i - 1] + Math.hypot(rx * (Math.cos(a1) - Math.cos(a0)), ry * (Math.sin(a1) - Math.sin(a0)))); } return L; };
+  let L = arc(rx, ry);
+  if (L[M] < len * gap) { const f = len * gap / L[M]; rx *= f; ry *= f; L = arc(rx, ry); }
   const put = (s, tx, ty, par, a) => {
     let h = LIVE.hubs.get(s.id);
     if (!h) { const from = par ? LIVE.hubs.get(par) : null; h = {p: from ? from.p.clone() : new THREE.Vector3(tx, ty, B.cz)}; LIVE.hubs.set(s.id, h); }
     h.p.x += (tx - h.p.x) * k; h.p.y += (ty - h.p.y) * k; h.p.z += (B.cz - h.p.z) * k; h.s = s; h.par = par; h.a = a; keep.add(s.id);
   };
+  let m = 0;
   mains.forEach((s, j) => {
-    const row = Math.floor(j / cols), inRow = Math.min(cols, len - row * cols);
-    const tx = B.cx + (j - row * cols - (inRow - 1) / 2) * gap, ty = top - row * rowH, ks = kids.get(s.id) || [], step = Math.PI * 2 / Math.max(ks.length, 4);
+    const want = (j + (len === 1 ? 0.25 : 0)) / len * L[M];           // equal steps along the orbit, clockwise from the right; one session sits below
+    while (m < M - 1 && L[m + 1] < want) m++;
+    const a = -((m + (want - L[m]) / Math.max(1e-6, L[m + 1] - L[m])) / M) * Math.PI * 2, tx = B.cx + Math.cos(a) * rx, ty = cy + Math.sin(a) * ry;
     put(s, tx, ty, '', 0);
-    ks.forEach((c, q) => { const a = -Math.PI / 2 + step * (q + 0.5); put(c, tx + Math.cos(a) * R, ty + Math.sin(a) * R, s.id, a); });   // the ring leaves room for the session's name, straight below it
+    const ks = kids.get(s.id) || [], step = Math.PI * 2 / Math.max(ks.length, 4);
+    ks.forEach((c, q) => { const b = -Math.PI / 2 + step * (q + 0.5); put(c, tx + Math.cos(b) * R, ty + Math.sin(b) * R, s.id, b); });   // the ring leaves room for the session's name, straight below it
   });
   for (const id of [...LIVE.hubs.keys()]) if (!keep.has(id)) LIVE.hubs.delete(id);
-  LIVE.gap = gap; LIVE.ringGap = R * Math.PI * 2 / Math.max(4, ...[...kids.values()].map(a => a.length), 0);
-  // when the grid changes shape, frame the view and the whole grid once, unless you are busy with the page yourself
-  const shape = len ? S.layout + cols + 'x' + rows + Math.round(gap) : '';
+  LIVE.gap = len > 1 ? L[M] / len : gap; LIVE.ringGap = R * Math.PI * 2 / Math.max(4, ...[...kids.values()].map(a => a.length), 0);
+  // when the orbit changes, frame the view and the whole orbit once, unless you are busy with the page yourself
+  const shape = len ? S.layout + len + (any ? 'a' : '') + Math.round(rx / 20) : '';
   if (shape !== LIVE.shape) { LIVE.shape = shape; LIVE.fit = !!len; }
   if (LIVE.fit && performance.now() - lastInput > 1500) {
     LIVE.fit = false;
     if ($('lfollow').checked && S.focus < 0 && !S.searchOn) {
-      const bot = top - (rows - 1) * rowH - gap * 0.75, hw = Math.max(B.w, cols * gap) / 2 + 40, topY = B.y1 + (B.y1 - bot) * 0.07, hh = (topY - bot) / 2 + 40;      // a little air under the view switcher
+      const hw = rx + gap * 0.45, hh = ry + gap * 0.45 + ry * 0.12;      // room for the names under the lowest markers, above the bottom bar
       LIVE.flyAt = performance.now() + 2500;
-      flyTo(new THREE.Vector3(B.cx, (topY + bot) / 2, B.cz), is2D() ? fitDist(hw, hh) : fitDist(Math.max(hw, hh), Math.max(hw, hh)) * 1.1);
+      flyTo(new THREE.Vector3(B.cx, cy, B.cz), is2D() ? fitDist(hw, hh) : fitDist(Math.max(hw, hh), Math.max(hw, hh)) * 1.1);
     }
   }
 }

@@ -2,6 +2,10 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.4.4
+
+- Live view: the session markers now sit on an orbit around the graph, evenly spaced, instead of in rows below it. The orbit grows when there are more sessions than fit, and the camera frames the graph and the orbit together.
+
 ## 0.4.3
 
 - Live view with many sessions: the session markers sit in a grid below the graph, each in its own cell, instead of one crowded row. The grid is sized to the view and the camera frames it when it changes.
