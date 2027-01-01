@@ -1645,43 +1645,69 @@ try {
 // gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search
 // a violet ping; the links of a read or written note flash. Files that are not in the graph circle their session's marker.
 const LIVE = {on: false, demo: false, sel: 'all', epoch: '', seq: 0, skew: 0, sessions: [], events: [], list: [], ids: [], timer: 0, dtimer: 0, msg: '', key: '',
-  hubs: new Map(), beat: new Map(), slots: new Map(), beams: [], hotE: new Set(), warm: new Set(), flyAt: 0, box: null, boxAt: 0};
+  gap: 260, ringGap: 200, u: 1, shape: '', fit: false, hubs: new Map(), beat: new Map(), slots: new Map(), beams: [], hotE: new Set(), warm: new Set(), flyAt: 0, box: null, boxAt: 0};
 const LIVE_FADE = 900, LIVE_SPIN = 4.5, LIVE_COL = {w: [1.0, 0.81, 0.36], r: [0.42, 0.82, 1.0], f: [0.78, 0.70, 1.0]}, LIVE_K = {r: 1, w: 2, f: 3};
 const pIndex = new Map();
 N.forEach((d, i) => { if (!pIndex.has(d.p)) pIndex.set(d.p, i); const l = d.p.toLowerCase(); if (!pIndex.has(l)) pIndex.set(l, i); });
 const liveNode = e => { for (const c of e.c || []) { const i = pIndex.has(c) ? pIndex.get(c) : pIndex.get(c.toLowerCase()); if (i !== undefined) return i; } return -1; };
 const liveNow = () => Date.now() / 1000 - LIVE.skew;
-const liveSel = e => LIVE.sel === 'all' || e.s === LIVE.sel;
+const liveMain = id => id.split('/')[0];          // a helper agent's id is "<its session>/<agent>"
+const liveSel = e => LIVE.sel === 'all' || e.s === LIVE.sel || liveMain(e.s) === LIVE.sel;
+const liveHub = id => LIVE.hubs.get(id) || LIVE.hubs.get(liveMain(id));
+const liveCut = (t, k) => t.length > k ? t.slice(0, Math.max(1, k - 1)).trimEnd() + '…' : t;
 const liveKey = e => e.i >= 0 ? 'n' + e.i : 'x' + e.s + '|' + (e.d || '') + '/' + e.n;
 const liveWord = e => e.k === 'w' ? 'wrote' : e.k === 'r' ? 'read' : e.k === 'a' ? 'ran' : /^(Grep|Glob|LS)$/.test(e.tool || '') ? 'found' : 'used';
 let INC = null;
 const inc = i => { if (!INC) { INC = Array.from({length: n}, () => []); for (let e = 0; e < m; e++) { INC[E[e][0]].push(e); INC[E[e][1]].push(e); } } return INC[i]; };
 
-// Where a session's marker sits: in a row below whatever the current view shows (the panels cover the sides).
+// Where the markers sit: a grid below whatever the current view shows (the panels cover the sides). Every session gets
+// its own cell, wide enough for the files that circle it. The helper agents a session started sit on a ring around it.
 function liveBox() {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z = 0, k = 0;
   const A = layoutArr();
   for (let i = 0; i < n; i++) { if (!shown(i)) continue; const x = A[i * 3], y = A[i * 3 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; z += A[i * 3 + 2]; k++; }
-  if (!k) return {y0: 0, cx: 0, cz: 0, w: 200, h: 200};
-  return {y0, cx: (x0 + x1) / 2, cz: z / k, w: Math.max(120, x1 - x0), h: Math.max(120, y1 - y0)};
+  if (!k) return {y0: 0, y1: 200, cx: 0, cz: 0, w: 200, h: 200};
+  return {y0, y1, cx: (x0 + x1) / 2, cz: z / k, w: Math.max(120, x1 - x0), h: Math.max(120, y1 - y0)};
 }
 function liveHubs(dt, t) {
   if (!LIVE.box || t - LIVE.boxAt > 0.7) { LIVE.box = liveBox(); LIVE.boxAt = t; }
-  const B = LIVE.box, list = (LIVE.sel === 'all' ? LIVE.sessions : LIVE.sessions.filter(s => s.id === LIVE.sel)).slice(0, 7);
-  const gap = clamp(B.w / Math.max(1, list.length), 170, 320), k = 1 - Math.exp(-dt * 4);
-  list.forEach((s, j) => {
-    const tx = B.cx + (j - (list.length - 1) / 2) * gap, ty = B.y0 - Math.max(80, B.h * 0.14), tz = B.cz;
+  const B = LIVE.box, mains = LIVE.sessions.filter(s => !s.parent && (LIVE.sel === 'all' || s.id === LIVE.sel)).slice(0, 24);
+  const kids = new Map();
+  for (const s of LIVE.sessions) if (s.parent) { const a = kids.get(s.parent) || []; if (a.length < 8) a.push(s); kids.set(s.parent, a); }
+  const u = LIVE.u = clamp(B.w / 1400, 0.45, 0.8);      // the grid is sized to the view it sits under
+  const any = mains.some(s => kids.has(s.id)), gap = (any ? 400 : 260) * u, rowH = gap * 0.9, R = 130 * u, len = mains.length;
+  const cols = Math.max(1, Math.min(len, Math.max(Math.ceil(Math.sqrt(len)), Math.round(B.w * 1.4 / gap)))), rows = Math.ceil(len / cols);
+  const top = B.y0 - Math.max(80 * u, B.h * 0.14) - (any ? 120 : 30) * u, k = 1 - Math.exp(-dt * 4), keep = new Set();
+  const put = (s, tx, ty, par, a) => {
     let h = LIVE.hubs.get(s.id);
-    if (!h) { h = {p: new THREE.Vector3(tx, ty, tz)}; LIVE.hubs.set(s.id, h); }
-    h.p.x += (tx - h.p.x) * k; h.p.y += (ty - h.p.y) * k; h.p.z += (tz - h.p.z) * k; h.s = s;
+    if (!h) { const from = par ? LIVE.hubs.get(par) : null; h = {p: from ? from.p.clone() : new THREE.Vector3(tx, ty, B.cz)}; LIVE.hubs.set(s.id, h); }
+    h.p.x += (tx - h.p.x) * k; h.p.y += (ty - h.p.y) * k; h.p.z += (B.cz - h.p.z) * k; h.s = s; h.par = par; h.a = a; keep.add(s.id);
+  };
+  mains.forEach((s, j) => {
+    const row = Math.floor(j / cols), inRow = Math.min(cols, len - row * cols);
+    const tx = B.cx + (j - row * cols - (inRow - 1) / 2) * gap, ty = top - row * rowH, ks = kids.get(s.id) || [], step = Math.PI * 2 / Math.max(ks.length, 4);
+    put(s, tx, ty, '', 0);
+    ks.forEach((c, q) => { const a = -Math.PI / 2 + step * (q + 0.5); put(c, tx + Math.cos(a) * R, ty + Math.sin(a) * R, s.id, a); });   // the ring leaves room for the session's name, straight below it
   });
-  for (const id of [...LIVE.hubs.keys()]) if (!list.some(s => s.id === id)) LIVE.hubs.delete(id);
+  for (const id of [...LIVE.hubs.keys()]) if (!keep.has(id)) LIVE.hubs.delete(id);
+  LIVE.gap = gap; LIVE.ringGap = R * Math.PI * 2 / Math.max(4, ...[...kids.values()].map(a => a.length), 0);
+  // when the grid changes shape, frame the view and the whole grid once, unless you are busy with the page yourself
+  const shape = len ? S.layout + cols + 'x' + rows + Math.round(gap) : '';
+  if (shape !== LIVE.shape) { LIVE.shape = shape; LIVE.fit = !!len; }
+  if (LIVE.fit && performance.now() - lastInput > 1500) {
+    LIVE.fit = false;
+    if ($('lfollow').checked && S.focus < 0 && !S.searchOn) {
+      const bot = top - (rows - 1) * rowH - gap * 0.75, hw = Math.max(B.w, cols * gap) / 2 + 40, topY = B.y1 + (B.y1 - bot) * 0.07, hh = (topY - bot) / 2 + 40;      // a little air under the view switcher
+      LIVE.flyAt = performance.now() + 2500;
+      flyTo(new THREE.Vector3(B.cx, (topY + bot) / 2, B.cz), is2D() ? fitDist(hw, hh) : fitDist(Math.max(hw, hh), Math.max(hw, hh)) * 1.1);
+    }
+  }
 }
 const liveTmp = new THREE.Vector3();
 function livePos(it, out, target) {      // where a touched thing is drawn; target = where it is heading (for the camera)
   if (it.i >= 0) { const A = target ? layoutArr() : pos; return out.set(A[it.i * 3], A[it.i * 3 + 1], A[it.i * 3 + 2]); }
-  const h = LIVE.hubs.get(it.s); if (!h) return null;
-  const a = it.slot * 2.39996 - 0.6, r = 30 + 9 * Math.sqrt(it.slot + 1);
+  const h = liveHub(it.s); if (!h) return null;
+  const a = it.slot * 2.39996 - 0.6, r = (h.par ? 16 + 5 * Math.sqrt(it.slot + 1) : 30 + 9 * Math.sqrt(it.slot + 1)) * LIVE.u;      // an agent keeps a tighter circle
   return out.set(h.p.x + Math.cos(a) * r, h.p.y + Math.sin(a) * r, h.p.z);
 }
 function liveApply(fresh) {
@@ -1722,7 +1748,7 @@ function liveApply(fresh) {
     for (const it of LIVE.list) {
       if (now - it.t > 60 || pts.length > 80) continue;
       const p = livePos(it, new THREE.Vector3(), true); if (p) pts.push(p);
-      const h = LIVE.hubs.get(it.s); if (h) pts.push(h.p.clone());
+      const h = liveHub(it.s); if (h) pts.push(h.p.clone());
       if (it.i >= 0) { const A = layoutArr(); for (const j of nbr[it.i].slice(0, 8)) if (shown(j)) pts.push(new THREE.Vector3(A[j * 3], A[j * 3 + 1], A[j * 3 + 2])); }
     }
     if (pts.length) {
@@ -1737,18 +1763,19 @@ function liveRender() {
   const names = new Map(LIVE.sessions.map(s => [s.id, s]));
   if (LIVE.sel !== 'all' && !names.has(LIVE.sel)) LIVE.sel = 'all';
   $('ldemo').classList.toggle('on', LIVE.demo);
-  $('ltabs').innerHTML = `<button data-s="all" class="${LIVE.sel === 'all' ? 'on' : ''}"><span>All</span></button>` + LIVE.sessions.map(s =>
-    `<button data-s="${esc(s.id)}" class="${LIVE.sel === s.id ? 'on' : ''}" title="${esc(s.name)} — ${esc(s.project)}"><i class="${s.active ? 'run' : ''}"></i><span>${esc(s.name)}</span></button>`).join('');
+  const mains = LIVE.sessions.filter(s => !s.parent), agents = LIVE.sessions.filter(s => s.parent && (LIVE.sel === 'all' || s.parent === LIVE.sel));
+  $('ltabs').innerHTML = `<button data-s="all" class="${LIVE.sel === 'all' ? 'on' : ''}"><span>All</span></button>` + mains.map(s =>
+    `<button data-s="${esc(s.id)}" class="${LIVE.sel === s.id ? 'on' : ''}" title="${esc(s.name)} — ${esc(s.project)}"><i class="${s.active || agents.some(a => a.parent === s.id && a.active) ? 'run' : ''}"></i><span>${esc(s.name)}</span></button>`).join('');
   const evs = LIVE.events.filter(liveSel);
   const cnt = k => evs.filter(e => e.k === k).length, one = names.get(LIVE.sel);
-  const running = LIVE.sessions.filter(s => s.active).length;
-  $('lsub').textContent = LIVE.msg ? '' : (LIVE.demo ? 'Demo, made-up activity · ' : '') + (one ? (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${LIVE.sessions.length} session${LIVE.sessions.length === 1 ? '' : 's'} · ${running} running`) +
+  const running = mains.filter(s => s.active).length, helpers = agents.length ? ` · ${agents.length} agent${agents.length === 1 ? '' : 's'}` : '';
+  $('lsub').textContent = LIVE.msg ? '' : (LIVE.demo ? 'Demo, made-up activity · ' : '') + (one ? (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${mains.length} session${mains.length === 1 ? '' : 's'} · ${running} running`) + helpers +
     ` · ${cnt('w')} written · ${cnt('r')} read · ${cnt('f')} found`;
   if (LIVE.msg) { $('lfeed').innerHTML = `<div id="lnone">${esc(LIVE.msg)}</div>`; return; }
   if (!evs.length) { $('lfeed').innerHTML = `<div id="lnone">${LIVE.sessions.length ? 'Nothing touched yet. Files light up here as a session reads, writes or finds them.' : 'No Claude Code session has been active in the last hour. Press Demo to see what it looks like.'}</div>`; return; }
   $('lfeed').innerHTML = evs.slice(-150).reverse().map(e => {
     const t = new Date(e.t * 1000).toLocaleTimeString([], {hour12: false});
-    const side = LIVE.sel === 'all' && names.has(e.s) ? names.get(e.s).name : e.i < 0 && e.d ? e.d : '';
+    const who = names.get(e.s), side = who && (LIVE.sel === 'all' || who.parent) ? (who.parent ? '↳ ' : '') + who.name : e.i < 0 && e.d ? e.d : '';
     const tip = e.k === 'a' ? 'A step the session ran' : e.i >= 0 ? N[e.i].p : (e.d ? e.d + '/' : '') + e.n + ' — not a note in this graph; shown beside its session';
     return `<button class="lrow${e.i < 0 ? ' off' : ''}" data-i="${e.i}" title="${esc(tip)}"><time>${t}</time><i class="k ${e.k}">${liveWord(e)}</i><span>${esc(e.i >= 0 ? N[e.i].t : e.n)}</span>${side ? `<em>${esc(side)}</em>` : ''}</button>`;
   }).join('');
@@ -1805,6 +1832,9 @@ const DEMO = [
   {id: 'demo-1', name: 'Demo · Research run', project: 'your vault', role: 'walk', p: 0.6},
   {id: 'demo-2', name: 'Demo · Invoices', project: 'Invoices', role: 'outside', p: 0.5},
   {id: 'demo-3', name: 'Demo · Vault tidy', project: 'your vault', role: 'sweep', p: 0.45},
+  {id: 'demo-1/a', parent: 'demo-1', name: 'Find sources', project: 'your vault', role: 'walk', p: 0.4},
+  {id: 'demo-1/b', parent: 'demo-1', name: 'Check the links', project: 'your vault', role: 'sweep', p: 0.35},
+  {id: 'demo-2/a', parent: 'demo-2', name: 'Render the PDFs', project: 'Invoices', role: 'outside', p: 0.35},
 ];
 const DEMO_FILES = ['invoice-2026-12.md', 'rates.csv', 'client-notes.md', 'invoice-template.docx', 'summary.md', 'preview.png', 'totals.py', 'invoice-2026-12.pdf', 'timesheet.xlsx', 'draft-email.md'];
 const DEMO_STEPS = ['Render the PDF', 'Open the browser', 'Run the tests', 'Search the web', 'Check the totals', 'Take a screenshot'];
@@ -1844,7 +1874,7 @@ function demoTick() {
 function setDemo(on) {
   clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
   liveReset(); LIVE.demo = on; LIVE.skew = 0; LIVE.sel = 'all';
-  if (on) { LIVE.epoch = 'demo'; LIVE.sessions = DEMO.map(s => { s.st = null; return {id: s.id, name: s.name, project: s.project, last: liveNow(), active: true}; }); }
+  if (on) { LIVE.epoch = 'demo'; LIVE.sessions = DEMO.map(s => { s.st = null; return {id: s.id, parent: s.parent || '', name: s.name, project: s.project, last: liveNow(), active: true}; }); }
   if (!LIVE.on) return setLive(true);
   liveRender(); liveApply(null);
   if (on) demoTick(); else livePoll();
@@ -1858,7 +1888,7 @@ function fxPut(p, world, minPx, c, a, ph, kind) {
   fxCol[fxK * 3] = c[0]; fxCol[fxK * 3 + 1] = c[1]; fxCol[fxK * 3 + 2] = c[2]; fxA[fxK] = a; fxPh[fxK] = ph; fxKind[fxK] = kind; fxK++;
 }
 const livePool = [];
-for (let i = 0; i < 26; i++) { const d = document.createElement('div'); d.className = 'lb lv'; d.style.opacity = 0; labelBox.appendChild(d); livePool.push(d); }
+for (let i = 0; i < 90; i++) { const d = document.createElement('div'); d.className = 'lb lv'; d.style.opacity = 0; labelBox.appendChild(d); livePool.push(d); }
 const LIVE_GREEN = [0.37, 0.88, 0.54], LIVE_GREY = [0.5, 0.54, 0.66];
 function liveFrame(dt, t) {
   if (!LIVE.on) return;
@@ -1873,14 +1903,19 @@ function liveFrame(dt, t) {
     sizeAttr[j] *= 1 + 0.45 * nLive[j]; alphaAttr[j] = Math.max(alphaAttr[j], (0.4 + 0.6 * nLive[j]) * vis[j]);
   }
   const labels = [];
-  // session markers
-  for (const h of LIVE.hubs.values()) {
-    const beat = now - (LIVE.beat.get(h.s.id) || -99), c = h.s.active ? LIVE_GREEN : LIVE_GREY;
-    fxPut(h.p, 7, 9, c, 0.95, 0, 4);
-    fxPut(h.p, 16, 22, c, h.s.active ? 0.75 : 0.35, 0, h.s.active ? 1 : 0);
-    if (beat < 1.1) fxPut(h.p, 34, 54, c, 0.9, beat / 1.1, 3);
-    labels.push({p: h.p, text: h.s.name, cls: 'lb lv hub', dx: 0, dy: 26, mid: true});
+  // session markers, and the smaller markers of the agents they started. Names are cut to the room there is on screen.
+  const hubs = [...LIVE.hubs.values()], h0 = hubs.find(h => !h.par);
+  let px = 0;
+  if (h0) { v4.copy(h0.p).project(camera); const x = v4.x; liveTmp.copy(h0.p); liveTmp.x += LIVE.gap; v4.copy(liveTmp).project(camera); px = Math.abs(v4.x - x) * 0.5 * W; }
+  const room = Math.min(30, Math.floor((px - 14) / 6.4)), roomA = Math.min(20, Math.floor((px * LIVE.ringGap / LIVE.gap - 8) / 5.6));
+  for (const h of hubs) {
+    const beat = now - (LIVE.beat.get(h.s.id) || -99), c = h.s.active ? LIVE_GREEN : LIVE_GREY, m = h.par ? 0.6 : 1;
+    fxPut(h.p, 7 * m, 9 * m, c, 0.95, 0, 4);
+    fxPut(h.p, 16 * m, 22 * m, c, h.s.active ? 0.75 : 0.35, 0, h.s.active ? 1 : 0);
+    if (beat < 1.1) fxPut(h.p, 34 * m, 54 * m, c, 0.9, beat / 1.1, 3);
+    if (!h.par && room >= 4) labels.push({p: h.p, text: liveCut(h.s.name, room), cls: 'lb lv hub', dx: 0, dy: 26, mid: true});
   }
+  for (const h of hubs) if (h.par && roomA >= 4) labels.push({p: h.p, text: liveCut(h.s.name, roomA), cls: 'lb lv', dx: 0, dy: 17, mid: true, o: h.s.active ? 0.9 : 0.55});
   // the things the sessions touched
   let names = 0;
   for (const it of LIVE.list) {
@@ -1888,7 +1923,7 @@ function liveFrame(dt, t) {
     if (age > LIVE_FADE) continue;
     const p = livePos(it, liveTmp); if (!p) continue;
     const c = LIVE_COL[it.k], fade = 1 - age / LIVE_FADE, v = it.i >= 0 ? vis[it.i] : 1, base = it.i >= 0 ? clamp(sizeAttr[it.i], 5, 9) : 5;
-    if (it.i < 0) { fxPut(p, 5, 7, c, 0.35 + 0.6 * fade, 0, 5); if (names++ < 12) labels.push({p: p.clone(), text: it.n, cls: 'lb lv', dx: 9, o: 0.35 + 0.6 * fade}); }
+    if (it.i < 0) { fxPut(p, 5, 7, c, 0.35 + 0.6 * fade, 0, 5); if (room >= 14 && names++ < 12 && labels.length < 90) labels.push({p: p.clone(), text: it.n, cls: 'lb lv', dx: 9, o: 0.35 + 0.6 * fade}); }
     if (age < LIVE_SPIN && it.k !== 'f') fxPut(p, base * 3.2, 44, c, v * Math.min(1, (LIVE_SPIN - age) * 1.5 + 0.3), 0, LIVE_K[it.k]);
     else fxPut(p, base * 2.4, it.i < 0 ? 16 : 26, c, v * (0.16 + 0.5 * fade), 0, 0);
     if (age < 1.0) fxPut(p, base * 5.5, 70, c, v * 0.9, age / 1.0, 3);
@@ -1899,7 +1934,7 @@ function liveFrame(dt, t) {
   LIVE.beams = LIVE.beams.filter(x => now - x.t < 1.9);
   const byKey = new Map(LIVE.list.map(it => [it.key, it]));
   for (const x of LIVE.beams) {
-    const it = byKey.get(x.key), h = LIVE.hubs.get(x.s);
+    const it = byKey.get(x.key), h = liveHub(x.s);
     if (!it || !h || b >= BLN) continue;
     const p = livePos(it, liveTmp); if (!p) continue;
     const age = now - x.t, u = ease(Math.min(1, age / 0.6)), f = Math.max(0, 1 - age / 1.9), c = LIVE_COL[x.k], o = b * 6;
@@ -1907,6 +1942,14 @@ function liveFrame(dt, t) {
     blP[o] = h.p.x; blP[o + 1] = h.p.y; blP[o + 2] = h.p.z; blP[o + 3] = hx; blP[o + 4] = hy; blP[o + 5] = hz;
     blC[o] = c[0] * f * 0.15; blC[o + 1] = c[1] * f * 0.15; blC[o + 2] = c[2] * f * 0.15; blC[o + 3] = c[0] * f * 0.85; blC[o + 4] = c[1] * f * 0.85; blC[o + 5] = c[2] * f * 0.85;
     if (u < 1) fxPut(liveTmp.set(hx, hy, hz), 6, 9, c, 1, 0, 4);
+    b++;
+  }
+  for (const h of hubs) {                  // a faint line ties each agent to its session
+    const q = h.par ? LIVE.hubs.get(h.par) : null;
+    if (!q || b >= BLN) continue;
+    const o = b * 6, f = h.s.active ? 0.3 : 0.14;
+    blP[o] = q.p.x; blP[o + 1] = q.p.y; blP[o + 2] = q.p.z; blP[o + 3] = h.p.x; blP[o + 4] = h.p.y; blP[o + 5] = h.p.z;
+    for (let j = 0; j < 6; j++) blC[o + j] = LIVE_GREEN[j % 3] * f;
     b++;
   }
   blG.setDrawRange(0, b * 2); blG.attributes.position.needsUpdate = blG.attributes.color.needsUpdate = true;

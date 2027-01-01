@@ -2,6 +2,12 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.4.3
+
+- Live view with many sessions: the session markers sit in a grid below the graph, each in its own cell, instead of one crowded row. The grid is sized to the view and the camera frames it when it changes.
+- Helper agents a session starts now get their own smaller marker on a ring around that session, tied to it by a faint line and named by their task. They share the session's tab. A finished agent leaves after a minute and a half, an idle one after ten minutes.
+- Marker names are cut to the room there is on screen, so they no longer run into each other.
+
 ## 0.4.2
 
 - The left column now has two tabs on every screen: **Search** and **Live**. The Live tab turns the live view on and shows its log; the Live button in the top bar and the floating panel on the right are gone, so nothing covers the graph. Going back to Search leaves the live view running; × turns it off.

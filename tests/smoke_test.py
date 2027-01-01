@@ -218,12 +218,27 @@ def test_live(tmp):
     with open(os.path.join(logs, "abc123", "subagents", "helper.jsonl"), "w", encoding="utf-8") as fh:
         fh.write(line("assistant", [{"type": "tool_use", "id": "s1", "name": "Write",
                                      "input": {"file_path": os.path.join(VAULT, "Reference", "Reading List.md")}}], isSidechain=True))
+    with open(os.path.join(logs, "abc123", "subagents", "helper.meta.json"), "w", encoding="utf-8") as fh:
+        json.dump({"agentType": "general-purpose", "description": "Check the reading list"}, fh)
     cfg = build_index.load_config(write_config(os.path.join(tmp, "live"), live_dir=os.path.join(tmp, "claude", "projects")))
     watcher = live.Live()
     r = watcher.poll(cfg)
     got = [(e["k"], e["c"][0] if e["c"] else "") for e in r["events"]]
-    check("live view lists the session by its title", r["ok"] and len(r["sessions"]) == 1 and r["sessions"][0]["name"] == "Garden tidy"
-          and r["sessions"][0]["active"], r)
+    mains = [s for s in r.get("sessions", []) if not s.get("parent")]
+    helpers = [s for s in r.get("sessions", []) if s.get("parent")]
+    check("live view lists the session by its title", r["ok"] and len(mains) == 1 and mains[0]["name"] == "Garden tidy"
+          and mains[0]["active"], r)
+    check("live view lists a helper agent under its session, named by its task", len(helpers) == 1 and helpers[0]["parent"] == "abc123"
+          and helpers[0]["name"] == "Check the reading list" and helpers[0]["id"] == "abc123/helper"
+          and any(e["s"] == "abc123/helper" and e["k"] == "w" for e in r["events"]), r["sessions"])
+    with open(os.path.join(logs, "abc123", "subagents", "helper.meta.json"), "w", encoding="utf-8") as fh:
+        json.dump({"description": "Check the reading list", "finished": True}, fh)
+    old = time.time() - 300
+    os.utime(os.path.join(logs, "abc123", "subagents", "helper.jsonl"), (old, old))
+    late = live.Live().poll(cfg)
+    check("live view drops a finished helper and hands its events to the session",
+          [s["id"] for s in late["sessions"]] == ["abc123"] and len(late["events"]) == len(r["events"])
+          and all(e["s"] == "abc123" for e in late["events"]), late["sessions"])
     check("live view: read, found, written, named in a command, and by a helper",
           sorted(got) == sorted([("r", "Projects/Balcony Garden"), ("f", "Projects/Watering Notes"), ("f", "Home"),
                                  ("w", "Projects/Seed Log"), ("f", "Areas/Health"), ("w", "Reference/Reading List"),

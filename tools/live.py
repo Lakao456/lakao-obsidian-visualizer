@@ -25,6 +25,8 @@ sys.path.insert(0, HERE)
 import build_index  # noqa: E402
 
 WINDOW = 60 * 60          # sessions with activity in the last hour are listed
+AGENT_WINDOW = 10 * 60    # a helper agent a session started is listed for ten minutes after its last step ...
+AGENT_DONE = 90           # ... or a minute and a half once it has finished
 ACTIVE = 120              # ... and count as running if their log changed in the last two minutes
 BACKFILL = 4 * 1024 * 1024  # on first sight of a log, read this much of its end (lines holding screenshots are large)
 MAX_LINE = 6 * 1024 * 1024
@@ -186,7 +188,7 @@ class Live:
                         if os.path.isdir(sub):
                             for s in os.scandir(sub):
                                 if s.name.endswith(".jsonl") and now - s.stat().st_mtime <= WINDOW:
-                                    out.append((s.path, e.name, s.stat().st_mtime))
+                                    out.append((s.path, e.name + "/" + s.name[:-6], s.stat().st_mtime))
                 except OSError:
                     continue
         return out
@@ -240,7 +242,7 @@ class Live:
                 info["title"], info["title_from"] = plain(o[key]), key
         msg = o.get("message") if isinstance(o.get("message"), dict) else {}
         content = msg.get("content")
-        if kind == "user" and not info.get("name") and not o.get("isSidechain"):
+        if kind == "user" and not info.get("name") and (not o.get("isSidechain") or "/" in info["sid"]):
             text = content if isinstance(content, str) else " ".join(
                 b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
             if plain(text):
@@ -329,10 +331,21 @@ class Live:
             self.read(path, sid, roots)
             info = self.files.get(path, {})
             s = sessions.setdefault(sid, {"id": sid, "name": "", "project": "", "last": 0, "active": False})
-            main = os.path.basename(os.path.dirname(path)) != "subagents"
-            if main or not s["name"]:
+            main = "/" not in sid
+            if main:
                 s["name"] = info.get("title") or info.get("name") or s["name"]
-            if info.get("cwd") and (main or not s["project"]):
+            else:                                   # a helper agent: its own marker, grouped under the session that started it
+                meta = {}
+                try:
+                    with open(path[:-6] + ".meta.json", encoding="utf-8") as fh:
+                        meta = json.load(fh)
+                except (OSError, ValueError):
+                    pass
+                meta = meta if isinstance(meta, dict) else {}
+                s["parent"] = sid.split("/")[0]
+                s["name"] = plain(str(meta.get("description") or "")) or info.get("name") or plain(str(meta.get("agentType") or "")) or "Agent"
+                s["done"] = bool(meta.get("finished"))
+            if info.get("cwd"):
                 s["project"] = os.path.basename(norm(info["cwd"]))
             last = min(mt, info.get("last") or 0)          # no conversation line seen = nothing happened lately
             s["last"] = max(s["last"], round(last, 1))
@@ -340,14 +353,27 @@ class Live:
         for path in [p for p in self.files if p not in seen]:
             del self.files[path]
         self.events = [e for e in self.events if now - e["t"] <= WINDOW * 2][-MAX_EVENTS:]
-        sessions = {k: s for k, s in sessions.items() if now - s["last"] <= WINDOW}
+        keep = {}
+        for k, s in sessions.items():
+            age, done = now - s["last"], s.pop("done", False)
+            if age <= (AGENT_WINDOW if s.get("parent") else WINDOW) and not (done and age > AGENT_DONE):
+                keep[k] = s
+        for s in list(keep.values()):               # an agent still at work keeps its session listed
+            p = s.get("parent")
+            if p and p not in keep:
+                if p in sessions:
+                    keep[p] = sessions[p]
+                else:
+                    s.pop("parent")
+        sessions = keep
         for s in sessions.values():
             s["name"] = s["name"] or (s["project"] or "Session") + " " + s["id"][:6]
         if epoch != self.epoch:
             since = 0
         return {"ok": True, "epoch": self.epoch, "seq": self.seq, "now": round(now, 1),
                 "sessions": sorted(sessions.values(), key=lambda s: -s["last"]),
-                "events": [e for e in self.events if e["q"] > since and e["s"] in sessions]}
+                "events": [e if e["s"] in sessions else dict(e, s=e["s"].split("/")[0]) for e in self.events
+                           if e["q"] > since and e["s"].split("/")[0] in sessions]}
 
 
 def poll_with_state(cfg, since=0, epoch=""):
