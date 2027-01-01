@@ -76,7 +76,7 @@ Set `"channel"` in `config.json`. The server checks its channel a few times a da
 The core (the page, the indexer, the local server) is plain Python and a browser, so the same code runs on macOS, Windows and Linux; every change is tested on all three. Platform extras live in `platforms/`:
 
 - `platforms/mac/`: an optional native Mac window with a menu bar icon. Builds from source.
-- `platforms/windows/`: a tray app for Windows with Start menu shortcut and start at login. PowerShell and Python only, nothing to compile. To have Claude set it up on a PC, give it `platforms/windows/SETUP_WINDOWS.md`.
+- `platforms/windows/`: a tray app for Windows with Start menu shortcut and start at login. PowerShell and Python only, nothing to compile. To have Claude set it up on a PC, give it `platforms/windows/SETUP_WINDOWS.md`; to update one later, `platforms/windows/UPDATE_WINDOWS.md`.
 
 ## Contributing
 

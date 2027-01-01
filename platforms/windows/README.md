@@ -14,7 +14,7 @@ Leave out `-Desktop` or `-StartAtLogin` if you do not want them. Then open **Obs
 
 To try it without installing, double-click `platforms\windows\Obsidian Visualizer.cmd`.
 
-If you would rather have Claude do all of this, give it [SETUP_WINDOWS.md](SETUP_WINDOWS.md).
+If you would rather have Claude do all of this, give it [SETUP_WINDOWS.md](SETUP_WINDOWS.md). To have Claude update an install that is already there, and keep the changes made on that PC, give it [UPDATE_WINDOWS.md](UPDATE_WINDOWS.md).
 
 ## What you get
 
