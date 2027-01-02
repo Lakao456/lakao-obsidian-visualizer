@@ -158,6 +158,23 @@ def plain(text, limit=64):
     return text[:limit].rstrip() + ("…" if len(text) > limit else "")
 
 
+def shell_label(cmd, parsed=()):
+    """A plain name for a shell step. Never the command itself: a command line can hold keys, tokens and passwords."""
+    kinds = [c.get("type") for c in parsed]
+    if "search" in kinds:
+        return "Search files"
+    if "list_files" in kinds:
+        return "List files"
+    if "read" in kinds:
+        return "Read a file"
+    for word in str(cmd).split():
+        if "=" in word.split("/")[0] or word in ("sudo", "env", "exec", "time", "nohup", "command"):
+            continue                                        # VAR=value prefixes and wrappers
+        name = re.sub(r"[^A-Za-z0-9._+-]", "", os.path.basename(word.strip("\"'()")))[:24]
+        return "Run " + name if name else "Run a command"
+    return "Run a command"
+
+
 class Live:
     def __init__(self, state=None):
         state = state or {}
@@ -408,8 +425,7 @@ class Live:
                 cmd = it.get("command")
                 cmd = (cmd[-1] if cmd else "") if isinstance(cmd, list) else str(cmd or "")
                 parsed = [c for c in it.get("parsed_cmd") or [] if isinstance(c, dict)]
-                label = next((c.get("cmd") for c in parsed if isinstance(c.get("cmd"), str)), "") or cmd
-                self.step(sid, t, "shell", {"description": label})
+                self.step(sid, t, "shell", {"description": shell_label(cmd, parsed)})
                 seen = set()
                 for c in parsed:
                     path = c.get("path") or (c.get("name") if c.get("type") == "read" else "")
@@ -573,7 +589,8 @@ def poll_with_state(cfg, since=0, epoch=""):
     out = live.poll(cfg, since, epoch)
     try:
         os.makedirs(cfg["data_dir"], exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # file names of your sessions: yours only
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(live.state(), fh)
         os.replace(path + ".tmp", path)
     except OSError:

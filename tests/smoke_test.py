@@ -282,6 +282,8 @@ def test_live(tmp):
                        "aggregated_output": "Projects/Watering Notes.md\n"}))
         fh.write(cx("response_item", {"type": "custom_tool_call", "name": "apply_patch",
                                       "input": "*** Begin Patch\n*** Update File: Projects/Seed Log.md\n@@\n-a\n+b\n*** End Patch"}))
+        fh.write(item({"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "API_KEY=sk-secret123 /usr/bin/curl -H 'Authorization: Bearer tok-456' https://example.com"],
+                       "cwd": VAULT, "parsed_cmd": [{"type": "unknown", "cmd": "API_KEY=sk-secret123 curl -H 'Authorization: Bearer tok-456' https://example.com"}]}))
         fh.write(item({"type": "McpToolCall", "server": "office", "tool": "send_message", "arguments": {"body": "done"}}))
     with open(os.path.join(cdir, "rollout-2027-01-02T10-01-00-%s.jsonl" % kid), "w", encoding="utf-8") as fh:
         fh.write(cx("session_meta", {"id": kid, "cwd": VAULT, "source": {"subagent": {"thread_spawn": {"parent_thread_id": cid}}}}))
@@ -296,8 +298,12 @@ def test_live(tmp):
     check("live view lists a Codex session beside the Claude ones, named by its thread",
           c["ok"] and cid in cs and cs[cid]["name"] == "Seed watering" and cs[cid]["active"] and "abc123" in [s["id"] for s in c["sessions"]], c["sessions"])
     check("live view: a Codex session's reads, finds, patches and steps",
-          cev == [("a", "cat Home.md"), ("r", "Home"), ("a", "rg -l drip"), ("f", "Projects/Watering Notes"), ("w", "Projects/Seed Log"),
-                  ("a", "send message")], cev)
+          cev == [("a", "Read a file"), ("r", "Home"), ("a", "Search files"), ("f", "Projects/Watering Notes"), ("w", "Projects/Seed Log"),
+                  ("a", "Run curl"), ("a", "send message")], cev)
+    check("live view never keeps a Codex command line (it can hold keys)", "secret123" not in json.dumps(c) and "tok-456" not in json.dumps(c))
+    live.poll_with_state(ccfg)
+    mode = os.stat(os.path.join(ccfg["data_dir"], ".live.json")).st_mode & 0o777
+    check("live view's saved state is readable by you only", os.name == "nt" or mode == 0o600, oct(mode))
     check("live view groups a Codex helper thread under the thread that started it",
           cid + "/" + kid in cs and cs[cid + "/" + kid]["parent"] == cid and cs[cid + "/" + kid]["name"] == "Check the health note"
           and any(e["s"] == cid + "/" + kid and e["k"] == "w" and e["c"] == ["Areas/Health"] for e in c["events"]), cs)

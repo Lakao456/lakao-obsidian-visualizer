@@ -2,6 +2,11 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.5.1
+
+- Privacy fix for Codex sessions: a shell step is now named plainly ("Run curl", "Read a file", "Search files") and the command line itself is never kept or shown, because a command can hold keys or passwords. 0.5.0 showed the command text in the Live feed.
+- The live view's saved state (`.live.json` in the data folder) is now readable by your user only.
+
 ## 0.5.0
 
 - Live view now also shows **Codex** sessions (the Codex CLI and the desktop app), beside the Claude Code ones. They get the same marker, tab, feed and Follow, with a small "Codex" tag on the tab and a tinted name. Files a Codex session reads, finds or patches light up the same way; its helper threads group under the thread that started them.
