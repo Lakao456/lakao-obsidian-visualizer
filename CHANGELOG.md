@@ -2,6 +2,10 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.5.2
+
+- Codex shell steps: the program name is now shown only when it is one of a fixed list of common programs (git, curl, python and so on), read with proper shell quoting rules. Anything else is "Run a command". In 0.5.1 a quoted value with a space in front of the program could leave a piece of that value in the step's name.
+
 ## 0.5.1
 
 - Privacy fix for Codex sessions: a shell step is now named plainly ("Run curl", "Read a file", "Search files") and the command line itself is never kept or shown, because a command can hold keys or passwords. 0.5.0 showed the command text in the Live feed.

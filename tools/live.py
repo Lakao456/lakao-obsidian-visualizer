@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sys
 import time
 
@@ -158,6 +159,13 @@ def plain(text, limit=64):
     return text[:limit].rstrip() + ("…" if len(text) > limit else "")
 
 
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+PROGRAMS = frozenset("""git gh python python3 pip pip3 uv uvx node npm npx pnpm yarn bun deno cargo rustc go swift swiftc xcodebuild make cmake
+    curl wget ssh scp rsync rclone tar zip unzip ditto cp mv rm mkdir touch chmod ln ls cat head tail sed awk grep rg find fd jq wc sort
+    echo printf open osascript ffmpeg ffprobe magick convert sips exiftool blender codex claude docker brew apt pytest ruff black eslint
+    tsc vite next bash zsh sh pwsh powershell cmd sqlite3 psql say pbcopy pbpaste diff patch kill pkill ps lsof du df which""".split())
+
+
 def shell_label(cmd, parsed=()):
     """A plain name for a shell step. Never the command itself: a command line can hold keys, tokens and passwords."""
     kinds = [c.get("type") for c in parsed]
@@ -167,11 +175,17 @@ def shell_label(cmd, parsed=()):
         return "List files"
     if "read" in kinds:
         return "Read a file"
-    for word in str(cmd).split():
-        if "=" in word.split("/")[0] or word in ("sudo", "env", "exec", "time", "nohup", "command"):
-            continue                                        # VAR=value prefixes and wrappers
-        name = re.sub(r"[^A-Za-z0-9._+-]", "", os.path.basename(word.strip("\"'()")))[:24]
-        return "Run " + name if name else "Run a command"
+    try:
+        words = shlex.split(str(cmd)[:4000], posix=True)
+    except ValueError:                                      # an unfinished quote: say nothing about it
+        return "Run a command"
+    for word in words:
+        if ASSIGN.match(word):
+            continue                                        # VAR=value in front of the program
+        name = os.path.basename(word).lower()
+        if name.endswith(".exe"):
+            name = name[:-4]
+        return "Run " + name if name in PROGRAMS else "Run a command"      # only names from a fixed list are ever shown
     return "Run a command"
 
 

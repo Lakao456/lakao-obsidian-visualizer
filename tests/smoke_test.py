@@ -301,6 +301,10 @@ def test_live(tmp):
           cev == [("a", "Read a file"), ("r", "Home"), ("a", "Search files"), ("f", "Projects/Watering Notes"), ("w", "Projects/Seed Log"),
                   ("a", "Run curl"), ("a", "send message")], cev)
     check("live view never keeps a Codex command line (it can hold keys)", "secret123" not in json.dumps(c) and "tok-456" not in json.dumps(c))
+    labels = [live.shell_label(x) for x in ('TOKEN="abc def" curl https://x', "PW=a\\ b ./deploy-prod-hunter2 --go", "echo 'unfinished",
+                                            "/usr/bin/git status", "sudo -u root thing", "")]
+    check("live view names a shell step only from a fixed list of programs",
+          labels == ["Run curl", "Run a command", "Run a command", "Run git", "Run a command", "Run a command"], labels)
     live.poll_with_state(ccfg)
     mode = os.stat(os.path.join(ccfg["data_dir"], ".live.json")).st_mode & 0o777
     check("live view's saved state is readable by you only", os.name == "nt" or mode == 0o600, oct(mode))
