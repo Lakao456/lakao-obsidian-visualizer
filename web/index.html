@@ -219,6 +219,8 @@
   #lfoot i{font-style:normal}
   .lb.lv{font-size:10px;color:#aab2c8}
   .lb.lv.hub{font-size:11px;font-weight:600;color:#fff}
+  .lb.lv.cx{color:#8fe0cf}
+  .ltabs button b{font:500 9px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:#8fe0cf;opacity:.85;flex:none}
   .lrow .k.a{color:var(--faint)}
   #live .lh button{width:24px;height:24px;border-radius:5px;color:var(--dim);font-size:16px}
   #live .lh button:hover{color:#fff;background:rgba(255,255,255,.08)}
@@ -273,7 +275,7 @@
 </div>
 
 <div id="left" class="panel">
-  <div id="ltop"><button data-t="search" class="on">Search</button><button data-t="live" title="Live: see which notes your running Claude Code sessions read, write and find. Reads their logs on this machine; uses no tokens."><i></i>Live</button></div>
+  <div id="ltop"><button data-t="search" class="on">Search</button><button data-t="live" title="Live: see which notes your running Claude Code and Codex sessions read, write and find. Reads their logs on this machine; uses no tokens."><i></i>Live</button></div>
   <div id="sbox"><input id="q" type="text" placeholder="Search every note…   press /" autocomplete="off" spellcheck="false"><button id="qx" title="Clear search">×</button></div>
   <div id="smeta"><div id="pills"></div><span id="scount"></span>
     <div class="tabs" id="sorts">
@@ -300,7 +302,7 @@
     <div class="tip">Click a group, type, status or word above and it becomes a condition in the search box. Keep clicking or typing to add more: different fields combine with <b>and</b>, two values of one field with <b>or</b>. <code>"exact phrase"</code> · <code>-word</code> to exclude · <code>group:work</code> · <code>type:project</code> · <code>status:active</code> · <code>tag:idea</code> · <code>folder:"projects/site"</code> · <code>is:outside</code>. <b>Lines by date</b> lists every matching line as a timeline.</div></div>
   </div>
   <div id="live">
-    <div class="lh"><b>Live · Claude sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
+    <div class="lh"><b>Live · AI sessions</b><button id="ldemo" title="Play made-up activity, to see how the live view looks in each view">Demo</button><label title="Move the camera to what is being touched"><input id="lfollow" type="checkbox" checked>Follow</label><button id="lx" title="Close the live view">×</button></div>
     <div class="ltabs" id="ltabs"></div>
     <div id="lsub"></div>
     <div id="lfeed"></div>
@@ -1639,8 +1641,8 @@ try {
   if (!localStorage.getItem('lov-draft')) { $('draft').hidden = false; $('drafttxt').textContent = CFG.version ? 'This is version ' + CFG.version + '.' : ''; }
   $('draftx').onclick = () => { $('draft').hidden = true; try { localStorage.setItem('lov-draft', '1'); } catch (e) {} };
 } catch (e) {}
-// ---------- live view: what the Claude Code sessions on this machine are touching ----------
-// The server (or the Mac app) tails the session logs Claude Code already writes. Nothing is sent to or asked of Claude.
+// ---------- live view: what the Claude Code and Codex sessions on this machine are touching ----------
+// The server (or the Mac app) tails the session logs Claude Code and Codex already write. Nothing is sent to or asked of either.
 // On screen: each session is a marker beside the graph. A beam runs from it to every file it touches. A note being read
 // gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search
 // a violet ping; the links of a read or written note flash. Files that are not in the graph circle their session's marker.
@@ -1772,14 +1774,14 @@ function liveRender() {
   $('ldemo').classList.toggle('on', LIVE.demo);
   const mains = LIVE.sessions.filter(s => !s.parent), agents = LIVE.sessions.filter(s => s.parent && (LIVE.sel === 'all' || s.parent === LIVE.sel));
   $('ltabs').innerHTML = `<button data-s="all" class="${LIVE.sel === 'all' ? 'on' : ''}"><span>All</span></button>` + mains.map(s =>
-    `<button data-s="${esc(s.id)}" class="${LIVE.sel === s.id ? 'on' : ''}" title="${esc(s.name)} — ${esc(s.project)}"><i class="${s.active || agents.some(a => a.parent === s.id && a.active) ? 'run' : ''}"></i><span>${esc(s.name)}</span></button>`).join('');
+    `<button data-s="${esc(s.id)}" class="${LIVE.sel === s.id ? 'on' : ''}" title="${esc((s.app === 'codex' ? 'Codex · ' : '') + s.name)} — ${esc(s.project)}"><i class="${s.active || agents.some(a => a.parent === s.id && a.active) ? 'run' : ''}"></i><span>${esc(s.name)}</span>${s.app === 'codex' ? '<b>Codex</b>' : ''}</button>`).join('');
   const evs = LIVE.events.filter(liveSel);
   const cnt = k => evs.filter(e => e.k === k).length, one = names.get(LIVE.sel);
   const running = mains.filter(s => s.active).length, helpers = agents.length ? ` · ${agents.length} agent${agents.length === 1 ? '' : 's'}` : '';
-  $('lsub').textContent = LIVE.msg ? '' : (LIVE.demo ? 'Demo, made-up activity · ' : '') + (one ? (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${mains.length} session${mains.length === 1 ? '' : 's'} · ${running} running`) + helpers +
+  $('lsub').textContent = LIVE.msg ? '' : (LIVE.demo ? 'Demo, made-up activity · ' : '') + (one ? (one.app === 'codex' ? 'Codex · ' : '') + (one.project ? one.project + ' · ' : '') + (one.active ? 'running' : 'idle') : `${mains.length} session${mains.length === 1 ? '' : 's'} · ${running} running`) + helpers +
     ` · ${cnt('w')} written · ${cnt('r')} read · ${cnt('f')} found`;
   if (LIVE.msg) { $('lfeed').innerHTML = `<div id="lnone">${esc(LIVE.msg)}</div>`; return; }
-  if (!evs.length) { $('lfeed').innerHTML = `<div id="lnone">${LIVE.sessions.length ? 'Nothing touched yet. Files light up here as a session reads, writes or finds them.' : 'No Claude Code session has been active in the last hour. Press Demo to see what it looks like.'}</div>`; return; }
+  if (!evs.length) { $('lfeed').innerHTML = `<div id="lnone">${LIVE.sessions.length ? 'Nothing touched yet. Files light up here as a session reads, writes or finds them.' : 'No Claude Code or Codex session has been active in the last hour. Press Demo to see what it looks like.'}</div>`; return; }
   $('lfeed').innerHTML = evs.slice(-150).reverse().map(e => {
     const t = new Date(e.t * 1000).toLocaleTimeString([], {hour12: false});
     const who = names.get(e.s), side = who && (LIVE.sel === 'all' || who.parent) ? (who.parent ? '↳ ' : '') + who.name : e.i < 0 && e.d ? e.d : '';
@@ -1838,7 +1840,7 @@ function setLive(on) {
 const DEMO = [
   {id: 'demo-1', name: 'Demo · Research run', project: 'your vault', role: 'walk', p: 0.6},
   {id: 'demo-2', name: 'Demo · Invoices', project: 'Invoices', role: 'outside', p: 0.5},
-  {id: 'demo-3', name: 'Demo · Vault tidy', project: 'your vault', role: 'sweep', p: 0.45},
+  {id: 'demo-3', app: 'codex', name: 'Demo · Vault tidy', project: 'your vault', role: 'sweep', p: 0.45},
   {id: 'demo-1/a', parent: 'demo-1', name: 'Find sources', project: 'your vault', role: 'walk', p: 0.4},
   {id: 'demo-1/b', parent: 'demo-1', name: 'Check the links', project: 'your vault', role: 'sweep', p: 0.35},
   {id: 'demo-2/a', parent: 'demo-2', name: 'Render the PDFs', project: 'Invoices', role: 'outside', p: 0.35},
@@ -1881,7 +1883,7 @@ function demoTick() {
 function setDemo(on) {
   clearTimeout(LIVE.timer); clearTimeout(LIVE.dtimer);
   liveReset(); LIVE.demo = on; LIVE.skew = 0; LIVE.sel = 'all';
-  if (on) { LIVE.epoch = 'demo'; LIVE.sessions = DEMO.map(s => { s.st = null; return {id: s.id, parent: s.parent || '', name: s.name, project: s.project, last: liveNow(), active: true}; }); }
+  if (on) { LIVE.epoch = 'demo'; LIVE.sessions = DEMO.map(s => { s.st = null; return {id: s.id, parent: s.parent || '', app: s.app || '', name: s.name, project: s.project, last: liveNow(), active: true}; }); }
   if (!LIVE.on) return setLive(true);
   liveRender(); liveApply(null);
   if (on) demoTick(); else livePoll();
@@ -1914,13 +1916,13 @@ function liveFrame(dt, t) {
   const hubs = [...LIVE.hubs.values()], h0 = hubs.find(h => !h.par);
   let px = 0;
   if (h0) { v4.copy(h0.p).project(camera); const x = v4.x; liveTmp.copy(h0.p); liveTmp.x += LIVE.gap; v4.copy(liveTmp).project(camera); px = Math.abs(v4.x - x) * 0.5 * W; }
-  const room = Math.min(30, Math.floor((px - 14) / 6.4)), roomA = Math.min(20, Math.floor((px * LIVE.ringGap / LIVE.gap - 8) / 5.6));
+  const room = hubs.filter(h => !h.par).length === 1 ? 30 : Math.min(30, Math.floor((px - 14) / 6.4)), roomA = Math.min(20, Math.floor((px * LIVE.ringGap / LIVE.gap - 8) / 5.6));
   for (const h of hubs) {
     const beat = now - (LIVE.beat.get(h.s.id) || -99), c = h.s.active ? LIVE_GREEN : LIVE_GREY, m = h.par ? 0.6 : 1;
     fxPut(h.p, 7 * m, 9 * m, c, 0.95, 0, 4);
     fxPut(h.p, 16 * m, 22 * m, c, h.s.active ? 0.75 : 0.35, 0, h.s.active ? 1 : 0);
     if (beat < 1.1) fxPut(h.p, 34 * m, 54 * m, c, 0.9, beat / 1.1, 3);
-    if (!h.par && room >= 4) labels.push({p: h.p, text: liveCut(h.s.name, room), cls: 'lb lv hub', dx: 0, dy: 26, mid: true});
+    if (!h.par && room >= 4) labels.push({p: h.p, text: liveCut(h.s.name, room), cls: 'lb lv hub' + (h.s.app === 'codex' ? ' cx' : ''), dx: 0, dy: 26, mid: true});
   }
   for (const h of hubs) if (h.par && roomA >= 4) labels.push({p: h.p, text: liveCut(h.s.name, roomA), cls: 'lb lv', dx: 0, dy: 17, mid: true, o: h.s.active ? 0.9 : 0.55});
   // the things the sessions touched

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Live view: which notes the Claude Code sessions on this machine are reading, writing and finding.
+"""Live view: which notes the Claude Code and Codex sessions on this machine are reading, writing and finding.
 
-Claude Code keeps a log of every session as a .jsonl file under ~/.claude/projects/. This module tails
-those files and reports, per session, the files it touched. Nothing is asked of Claude and nothing is
-added to any conversation, so the live view uses no tokens. It only reads the logs, only while the
+Claude Code keeps a log of every session as a .jsonl file under ~/.claude/projects/, and Codex (the CLI and
+the desktop app) under ~/.codex/sessions/. This module tails those files and reports, per session, the files
+it touched. Nothing is asked of either assistant and nothing is added to any conversation, so the live view
+uses no tokens. It only reads the logs, only while the
 page's Live panel is open, and only keeps tool names and file paths (never what was said).
 
     python3 tools/live.py                       # print what the running sessions touched lately
@@ -43,6 +44,10 @@ FILE_EXTS = ("md|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|toml|py|js|ts|tsx|jsx|
              "png|jpe?g|gif|webp|svg|psd|blend|fbx|obj|glb|mp4|mov|wav|mp3|zip|ipynb|sql|log")
 NAMED = re.compile(r"(?:(?<=[\s\"'=(:])|^)((?:~|/|[A-Za-z]:/)[^\s\"'`*?<>|;&()$,]*\.(?:%s))(?![A-Za-z0-9])" % FILE_EXTS, re.I)
 QUOTED = re.compile(r"[\"']((?:~|/|[A-Za-z]:/)[^\"'\n`*?<>|]*\.(?:%s))[\"']" % FILE_EXTS, re.I)
+PATCHED = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", re.M)          # files named in a Codex patch
+MOVED = re.compile(r"^\*\*\* Move to: (.+?)\s*$", re.M)
+ROLLOUT = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$", re.I)
+PARENT = re.compile(r'"parent_thread_id":\s*"([0-9a-f-]{36})"', re.I)
 STAMP = re.compile(r'"timestamp":\s*"([^"]+)"')
 SYSTEM = ("/usr/", "/bin/", "/sbin/", "/opt/", "/system/", "/library/", "/dev/", "/proc/", "/etc/", "/applications/")
 
@@ -193,6 +198,64 @@ class Live:
                     continue
         return out
 
+    def codex_logs(self, base, now):
+        """The same for Codex: sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl. None if the folder is missing."""
+        if not os.path.isdir(base):
+            return None
+        out = []
+        for folder, _, names in os.walk(base):
+            for name in names:
+                m = ROLLOUT.search(name)
+                if not m:
+                    continue
+                path = os.path.join(folder, name)
+                try:
+                    mt = os.stat(path).st_mtime
+                except OSError:
+                    continue
+                if now - mt > WINDOW:
+                    continue
+                info = self.files.get(path)
+                if info:
+                    sid = info["sid"]
+                else:                                       # a helper thread names the thread that started it in its first line
+                    sid = m.group(1)
+                    try:
+                        with open(path, "rb") as fh:
+                            head = fh.read(8192).decode("utf-8", "ignore")
+                    except OSError:
+                        head = ""
+                    pm = PARENT.search(head)
+                    if pm and pm.group(1) != sid:
+                        sid = pm.group(1) + "/" + sid
+                out.append((path, sid, mt))
+        return out
+
+    def codex_names(self, base):
+        """Thread names the Codex app gave its sessions (session_index.jsonl beside the sessions folder)."""
+        path = os.path.join(os.path.dirname(base), "session_index.jsonl")
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            return {}
+        cache = getattr(self, "_names", None)
+        if cache and cache[0] == (path, mt):
+            return cache[1]
+        names = {}
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as fh:
+                for raw in fh:
+                    try:
+                        o = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(o, dict) and o.get("id") and isinstance(o.get("thread_name"), str):
+                        names[o["id"]] = plain(o["thread_name"])
+        except OSError:
+            pass
+        self._names = ((path, mt), names)
+        return names
+
     # ---- reading one log
     def add(self, sid, t, kind, path, tool, roots):
         cands = roots.candidates(path)
@@ -286,7 +349,114 @@ class Live:
                 for p in roots.mentioned(text, cwd):
                     self.add(sid, t, "f", p, tool, roots)
 
-    def read(self, path, sid, roots):
+    def codex_files(self, sid, t, tool, text, cwd, roots, kind="f"):
+        done = set()
+        for p in roots.mentioned(text, cwd if kind == "f" and tool == "search" else "") + roots.named(text):
+            if norm(p).lower() not in done:
+                done.add(norm(p).lower())
+                self.add(sid, t, kind, p, tool, roots)
+
+    def codex_line(self, raw, info, roots):
+        """One line of a Codex session log. Steps come as finished items; older versions only log the raw calls."""
+        if len(raw) > MAX_LINE or not raw.startswith("{"):
+            return
+        head = raw[:400]
+        is_meta = '"session_meta"' in head or '"turn_context"' in head
+        is_step = '"item_completed"' in head or '_call"' in head or '"task_' in head or '"message"' in head
+        if not is_meta and not is_step:
+            return
+        try:
+            o = json.loads(raw)
+        except ValueError:
+            return
+        p = o.get("payload") if isinstance(o, dict) else None
+        if not isinstance(p, dict):
+            return
+        t, sid, kind, pt = stamp(o), info["sid"], o.get("type"), p.get("type")
+        if is_meta:
+            if isinstance(p.get("cwd"), str) and p["cwd"]:
+                info["cwd"] = p["cwd"]
+            return
+        info["last"] = max(info.get("last", 0), t)
+        cwd = info.get("cwd", "")
+
+        def full(path):
+            path = str(path or "")
+            if path.startswith("file://"):
+                path = path[7:]
+            if path and not os.path.isabs(os.path.expanduser(path)) and not re.match(r"^[A-Za-z]:[\\/]", path):
+                path = os.path.join(cwd, path) if cwd else ""
+            return path
+
+        def said(content):
+            return " ".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+
+        if kind == "event_msg" and pt == "task_started":
+            info["busy"] = True
+        elif kind == "event_msg" and pt in ("task_complete", "turn_aborted"):
+            info["busy"] = False
+        elif kind == "event_msg" and pt == "item_completed" and isinstance(p.get("item"), dict):
+            it = p["item"]
+            what = it.get("type")
+            info["items"] = True
+            if what == "UserMessage" and not info.get("name"):
+                text = plain(said(it.get("content")))
+                if text:
+                    info["name"] = text
+            elif what == "CommandExecution":
+                here = full(it.get("cwd")) or cwd
+                cmd = it.get("command")
+                cmd = (cmd[-1] if cmd else "") if isinstance(cmd, list) else str(cmd or "")
+                parsed = [c for c in it.get("parsed_cmd") or [] if isinstance(c, dict)]
+                label = next((c.get("cmd") for c in parsed if isinstance(c.get("cmd"), str)), "") or cmd
+                self.step(sid, t, "shell", {"description": label})
+                seen = set()
+                for c in parsed:
+                    path = c.get("path") or (c.get("name") if c.get("type") == "read" else "")
+                    path = full(path) if isinstance(path, str) and path else ""
+                    if path and c.get("type") == "read" and "." in os.path.basename(path):
+                        seen.add(norm(path).lower())
+                        self.add(sid, t, "r", path, "shell", roots)
+                for path in roots.mentioned(cmd) + roots.named(cmd):
+                    if norm(path).lower() not in seen:
+                        seen.add(norm(path).lower())
+                        self.add(sid, t, "f", path, "shell", roots)
+                if any(c.get("type") in ("search", "list_files") for c in parsed):
+                    for path in roots.mentioned(str(it.get("aggregated_output") or ""), here):
+                        if norm(path).lower() not in seen:
+                            seen.add(norm(path).lower())
+                            self.add(sid, t, "f", path, "search", roots)
+            elif what in ("FileChange", "PatchApply", "Patch"):
+                ch = it.get("changes")
+                paths = list(ch) if isinstance(ch, dict) else [c.get("path") for c in ch or [] if isinstance(c, dict)]
+                for path in paths:
+                    if isinstance(path, str) and full(path):
+                        self.add(sid, t, "w", full(path), "patch", roots)
+            elif what == "ImageView" and full(it.get("path")):
+                self.add(sid, t, "r", full(it["path"]), "view", roots)
+            elif what in ("McpToolCall", "WebSearch", "DynamicToolCall", "CollabAgentToolCall"):
+                tool = str(it.get("tool") or what)
+                self.step(sid, t, tool, {})
+                args = it.get("arguments")
+                if isinstance(args, dict):
+                    self.codex_files(sid, t, tool, "\n".join(v for v in args.values() if isinstance(v, str)), cwd, roots)
+        elif kind == "response_item" and pt == "message" and p.get("role") == "user" and not info.get("name"):
+            text = said(p.get("content")).strip()
+            if text and not text.startswith("<"):
+                info["name"] = plain(text)
+        elif kind == "response_item" and pt in ("custom_tool_call", "function_call", "local_shell_call"):
+            body = p.get("input") if isinstance(p.get("input"), str) else p.get("arguments") if isinstance(p.get("arguments"), str) else ""
+            if pt == "local_shell_call" and isinstance(p.get("action"), dict):
+                body = " ".join(str(x) for x in p["action"].get("command") or [])
+            patched = PATCHED.findall(body.replace("\\n", "\n")) + MOVED.findall(body.replace("\\n", "\n"))
+            for path in patched:                        # a patch names the files it writes, whichever tool carried it
+                if full(path.strip().strip("\"'")):
+                    self.add(sid, t, "w", full(path.strip().strip("\"'")), "patch", roots)
+            if not info.get("items") and not patched:   # older Codex: no finished items, so take the files the call names
+                self.step(sid, t, str(p.get("name") or "shell"), {})
+                self.codex_files(sid, t, "shell", body.replace("\\n", "\n").replace('\\"', '"'), cwd, roots)
+
+    def read(self, path, sid, roots, codex=False):
         info = self.files.get(path)
         try:
             size = os.path.getsize(path)
@@ -294,6 +464,8 @@ class Live:
             return
         if info is None:
             info = self.files[path] = {"off": max(0, size - BACKFILL), "sid": sid, "fresh": size > BACKFILL}
+            if codex:
+                info["app"] = "codex"
         if size < info["off"]:                 # the log was replaced
             info["off"] = 0
         if size == info["off"]:
@@ -313,26 +485,39 @@ class Live:
             lines = lines[1:]                   # started mid-line
         for raw in lines:
             if raw.strip():
-                self.line(raw.decode("utf-8", "ignore"), info, roots)
+                (self.codex_line if codex else self.line)(raw.decode("utf-8", "ignore"), info, roots)
 
     # ---- one poll from the page
     def poll(self, cfg, since=0, epoch=""):
         base = norm(cfg.get("live_dir") or "~/.claude/projects")
         now = time.time()
-        logs = self.logs(base, now) if cfg.get("live", True) else None
-        if logs is None:
-            return {"ok": False, "msg": "No Claude Code session logs found on this machine (looked in %s)." % base
-                    if cfg.get("live", True) else "The live view is turned off in config.json."}
+        cbase = norm(cfg.get("codex_dir") or os.path.join(os.environ.get("CODEX_HOME") or "~/.codex", "sessions"))
+        if not cfg.get("live", True):
+            return {"ok": False, "msg": "The live view is turned off in config.json."}
+        logs = self.logs(base, now)
+        clogs = self.codex_logs(cbase, now) if cfg.get("live_codex", True) else None
+        if logs is None and clogs is None:
+            return {"ok": False, "msg": "No Claude Code or Codex session logs found on this machine (looked in %s and %s)." % (base, cbase)}
+        cpaths = {x[0] for x in clogs or []}
+        cnames = self.codex_names(cbase) if cpaths else {}
         roots = Roots(cfg)
         seen = set()
         sessions = {}
-        for path, sid, mt in sorted(logs, key=lambda x: x[2]):
+        for path, sid, mt in sorted((logs or []) + (clogs or []), key=lambda x: x[2]):
             seen.add(path)
-            self.read(path, sid, roots)
+            codex = path in cpaths
+            self.read(path, sid, roots, codex)
             info = self.files.get(path, {})
             s = sessions.setdefault(sid, {"id": sid, "name": "", "project": "", "last": 0, "active": False})
             main = "/" not in sid
-            if main:
+            if codex:
+                s["app"] = "codex"
+                s["name"] = cnames.get(sid.split("/")[-1]) or info.get("name") or s["name"]
+                if not main:
+                    s["parent"] = sid.split("/")[0]
+                    s["name"] = s["name"] or "Agent"
+                    s["done"] = info.get("busy") is False
+            elif main:
                 s["name"] = info.get("title") or info.get("name") or s["name"]
             else:                                   # a helper agent: its own marker, grouped under the session that started it
                 meta = {}
@@ -349,7 +534,7 @@ class Live:
                 s["project"] = os.path.basename(norm(info["cwd"]))
             last = min(mt, info.get("last") or 0)          # no conversation line seen = nothing happened lately
             s["last"] = max(s["last"], round(last, 1))
-            s["active"] = s["active"] or now - last <= ACTIVE
+            s["active"] = s["active"] or now - last <= ACTIVE or bool(codex and info.get("busy") and now - mt <= 900)   # a long command
         for path in [p for p in self.files if p not in seen]:
             del self.files[path]
         self.events = [e for e in self.events if now - e["t"] <= WINDOW * 2][-MAX_EVENTS:]
@@ -367,7 +552,7 @@ class Live:
                     s.pop("parent")
         sessions = keep
         for s in sessions.values():
-            s["name"] = s["name"] or (s["project"] or "Session") + " " + s["id"][:6]
+            s["name"] = s["name"] or (s["project"] or "Session") + " " + s["id"].split("/")[-1][:6]
         if epoch != self.epoch:
             since = 0
         return {"ok": True, "epoch": self.epoch, "seq": self.seq, "now": round(now, 1),
@@ -397,7 +582,7 @@ def poll_with_state(cfg, since=0, epoch=""):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="What the Claude Code sessions on this machine touched lately.")
+    ap = argparse.ArgumentParser(description="What the Claude Code and Codex sessions on this machine touched lately.")
     ap.add_argument("--config", help="config file (default: config.json in the repo root)")
     ap.add_argument("--out", help="data folder (default: from the config)")
     ap.add_argument("--since", type=int, default=0)
@@ -415,7 +600,7 @@ def main():
         raise SystemExit(r["msg"])
     names = {s["id"]: s for s in r["sessions"]}
     for s in r["sessions"]:
-        print("%s  %s  (%s)" % ("running" if s["active"] else "idle   ", s["name"], s["project"]))
+        print("%s  %s%s  (%s)" % ("running" if s["active"] else "idle   ", "Codex · " if s.get("app") == "codex" else "", s["name"], s["project"]))
     words = {"r": "read ", "w": "wrote", "f": "used ", "a": "ran  "}
     for e in r["events"][-40:]:
         print("  %s  %s  %-40s %s" % (dt.datetime.fromtimestamp(e["t"]).strftime("%H:%M:%S"), words[e["k"]], e["n"][:40],

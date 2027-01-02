@@ -57,6 +57,8 @@ DEFAULTS = {
     "outside_folders": [],          # [{"path": "~/Code", "group": "Work"}]: .md files outside the vault
     "live": True,                   # the Live panel: which notes running Claude Code sessions touch (reads their logs, no tokens)
     "live_dir": "",                 # where Claude Code keeps its session logs; empty = ~/.claude/projects
+    "live_codex": True,             # also show Codex sessions (the CLI and the desktop app) in the Live panel
+    "codex_dir": "",                # where Codex keeps its session logs; empty = ~/.codex/sessions
 }
 
 # First match wins, so the order is the priority.

@@ -221,6 +221,7 @@ def test_live(tmp):
     with open(os.path.join(logs, "abc123", "subagents", "helper.meta.json"), "w", encoding="utf-8") as fh:
         json.dump({"agentType": "general-purpose", "description": "Check the reading list"}, fh)
     cfg = build_index.load_config(write_config(os.path.join(tmp, "live"), live_dir=os.path.join(tmp, "claude", "projects")))
+    cfg["codex_dir"] = os.path.join(tmp, "no-codex")      # the machine's own Codex sessions stay out of the test
     watcher = live.Live()
     r = watcher.poll(cfg)
     got = [(e["k"], e["c"][0] if e["c"] else "") for e in r["events"]]
@@ -258,6 +259,53 @@ def test_live(tmp):
     r2 = live.poll_with_state(cfg)
     r3 = live.poll_with_state(cfg, r2["seq"], r2["epoch"])
     check("live view keeps its place between separate runs", len(r2["events"]) == 10 and r3["events"] == [] and r3["epoch"] == r2["epoch"])
+
+    # Codex keeps its own logs: sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl
+    cid, kid = "01a2d204-85f6-75b0-8970-c490d5cf0102", "01a2d204-85f6-75b0-8970-c490d5cf0999"
+    cdir = os.path.join(tmp, "codex", "sessions", "2027", "01", "02")
+    os.makedirs(cdir)
+
+    def cx(kind, payload):
+        return json.dumps({"timestamp": now, "type": kind, "payload": payload}) + "\n"
+
+    def item(it):
+        return cx("event_msg", {"type": "item_completed", "item": it})
+    with open(os.path.join(cdir, "rollout-2027-01-02T10-00-00-%s.jsonl" % cid), "w", encoding="utf-8") as fh:
+        fh.write(cx("session_meta", {"id": cid, "cwd": VAULT, "base_instructions": {"text": "x" * 9000}}))
+        fh.write(cx("event_msg", {"type": "task_started"}))
+        fh.write(cx("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>x</environment_context>"}]}))
+        fh.write(item({"type": "UserMessage", "content": [{"type": "text", "text": "Water the seed notes"}]}))
+        fh.write(item({"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "cat Home.md"], "cwd": "file://" + VAULT.replace("\\", "/"),
+                       "parsed_cmd": [{"type": "read", "cmd": "cat Home.md", "name": "Home.md", "path": "Home.md"}]}))
+        fh.write(item({"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "rg -l drip"], "cwd": VAULT,
+                       "parsed_cmd": [{"type": "search", "cmd": "rg -l drip", "query": "drip"}],
+                       "aggregated_output": "Projects/Watering Notes.md\n"}))
+        fh.write(cx("response_item", {"type": "custom_tool_call", "name": "apply_patch",
+                                      "input": "*** Begin Patch\n*** Update File: Projects/Seed Log.md\n@@\n-a\n+b\n*** End Patch"}))
+        fh.write(item({"type": "McpToolCall", "server": "office", "tool": "send_message", "arguments": {"body": "done"}}))
+    with open(os.path.join(cdir, "rollout-2027-01-02T10-01-00-%s.jsonl" % kid), "w", encoding="utf-8") as fh:
+        fh.write(cx("session_meta", {"id": kid, "cwd": VAULT, "source": {"subagent": {"thread_spawn": {"parent_thread_id": cid}}}}))
+        fh.write(item({"type": "UserMessage", "content": [{"type": "text", "text": "Check the health note"}]}))
+        fh.write(item({"type": "FileChange", "changes": {os.path.join(VAULT, "Areas", "Health.md"): {"type": "update"}}}))
+    with open(os.path.join(tmp, "codex", "session_index.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"id": cid, "thread_name": "Seed watering"}) + "\n")
+    ccfg = dict(cfg, codex_dir=os.path.join(tmp, "codex", "sessions"))
+    c = live.Live().poll(ccfg)
+    cs = {s["id"]: s for s in c["sessions"] if s.get("app") == "codex"}
+    cev = [(e["k"], e["c"][0] if e["c"] else e["n"]) for e in c["events"] if e["s"] == cid]
+    check("live view lists a Codex session beside the Claude ones, named by its thread",
+          c["ok"] and cid in cs and cs[cid]["name"] == "Seed watering" and cs[cid]["active"] and "abc123" in [s["id"] for s in c["sessions"]], c["sessions"])
+    check("live view: a Codex session's reads, finds, patches and steps",
+          cev == [("a", "cat Home.md"), ("r", "Home"), ("a", "rg -l drip"), ("f", "Projects/Watering Notes"), ("w", "Projects/Seed Log"),
+                  ("a", "send message")], cev)
+    check("live view groups a Codex helper thread under the thread that started it",
+          cid + "/" + kid in cs and cs[cid + "/" + kid]["parent"] == cid and cs[cid + "/" + kid]["name"] == "Check the health note"
+          and any(e["s"] == cid + "/" + kid and e["k"] == "w" and e["c"] == ["Areas/Health"] for e in c["events"]), cs)
+    only = live.Live().poll(dict(ccfg, live_dir=os.path.join(tmp, "nowhere")))
+    none = live.Live().poll(dict(ccfg, live_codex=False))
+    check("live view works with Codex alone, and Codex can be left out",
+          only["ok"] and [s["id"] for s in only["sessions"] if not s.get("parent")] == [cid]
+          and none["ok"] and not any(s.get("app") == "codex" for s in none["sessions"]), only)
 
 
 def main():

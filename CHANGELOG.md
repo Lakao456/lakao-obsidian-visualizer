@@ -2,6 +2,11 @@
 
 The newest section is shown in the page's update prompt.
 
+## 0.5.0
+
+- Live view now also shows **Codex** sessions (the Codex CLI and the desktop app), beside the Claude Code ones. They get the same marker, tab, feed and Follow, with a small "Codex" tag on the tab and a tinted name. Files a Codex session reads, finds or patches light up the same way; its helper threads group under the thread that started them.
+- Like the Claude side, this only reads the logs Codex already writes (`~/.codex/sessions`), costs no tokens and keeps tool names and file paths only. `"live_codex": false` in `config.json` leaves Codex out; `"codex_dir"` points at another folder.
+
 ## 0.4.4
 
 - Live view: the session markers now sit on an orbit around the graph, evenly spaced, instead of in rows below it. The orbit grows when there are more sessions than fit, and the camera frames the graph and the orbit together.

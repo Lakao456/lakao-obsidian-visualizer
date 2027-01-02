@@ -41,12 +41,12 @@ To try it without your own notes: `python3 tools/build_index.py --vault sample-v
 | `python3 tools/build_index.py` | Only rebuild the index |
 | `python3 tools/inspect_vault.py <vault>` | Describe a vault, to help write its settings |
 | `python3 tools/autostart.py install` | Start the server whenever you log in (`remove` undoes it) |
-| `python3 tools/live.py` | Print what the running Claude Code sessions touched lately |
+| `python3 tools/live.py` | Print what the running Claude Code and Codex sessions touched lately |
 | `python3 tools/update.py` | Check for an update (`--apply` installs it) |
 
 ## Live view
 
-If you use Claude Code on the same machine, the **Live** tab, next to Search in the left column, shows what its sessions are doing as it happens, in every view:
+If you use Claude Code or Codex on the same machine, the **Live** tab, next to Search in the left column, shows what its sessions are doing as it happens, in every view:
 
 - each session is a marker below the graph, with one tab per session and a feed of what it read, wrote, found and ran;
 - a note being read gets a blue spinner turning clockwise, a note being written an amber one turning anticlockwise, a note found by a search a violet ping; a beam runs from the session to the note and the note's links flash;
@@ -54,7 +54,7 @@ If you use Claude Code on the same machine, the **Live** tab, next to Search in 
 
 **Demo** in the Live panel plays made-up sessions, to see all of this without waiting for a real one.
 
-It costs no tokens. Claude Code already keeps a log of every session on disk; the visualizer reads those logs, and only while the Live panel is open. Nothing is added to any conversation, and it keeps tool names and file paths only, never what was said. Set `"live": false` in `config.json` to remove it.
+It costs no tokens. Claude Code and Codex already keep a log of every session on disk; the visualizer reads those logs, and only while the Live panel is open. Nothing is added to any conversation, and it keeps tool names and file paths only, never what was said. Set `"live": false` in `config.json` to remove it.
 
 ## Settings
 
