@@ -62,7 +62,8 @@ Never run `git reset --hard`, `git clean` or `git stash drop` here.
    - the view switcher (Map, Folders, Timeline, ...) is at the top centre;
    - the left column has two tabs, **Search** and **Live**;
    - the **Daily notes** box at the bottom right is unticked (tick it to see them);
-   - **Live** tab, then **Demo**: session markers appear in a grid below the graph, each with its name, some with smaller agent markers around them.
+   - **Live** tab, then **Demo**: session markers appear on an orbit around the graph, each with its name, some with smaller agent markers around them. One demo session carries a **Codex** tag on its tab and a tinted name;
+   - if Codex is installed on this PC (`%USERPROFILE%\.codex\sessions` exists) and a Codex session ran in the last hour, it is listed beside the Claude Code ones. Its shell steps read "Run git", "Read a file" or "Run a command", never the command text. If a command line shows in the feed, the update did not install: check `VERSION` is 0.5.2 or later.
 3. If the page still shows the old layout, press Ctrl+F5 once, or quit and reopen the tray app.
 
 ## 6. Report to the owner
@@ -77,4 +78,4 @@ If the owner keeps a log of this tool in their vault, add a line there. The tray
 
 ## What changed since 0.2.0
 
-See `CHANGELOG.md`. In short: the live view (0.3.0, reworked in 0.4.0), Search and Live tabs in the left column, view switcher at the top centre, daily notes hidden by default (0.4.2), a grid of session markers with helper agents grouped under their session (0.4.3). Settings: `"live": false` removes the live view; `"daily": {"show": true}` starts with daily notes shown.
+See `CHANGELOG.md`. In short: the live view (0.3.0, reworked in 0.4.0), Search and Live tabs in the left column, view switcher at the top centre, daily notes hidden by default (0.4.2), helper agents grouped under their session (0.4.3), session markers on an orbit around the graph (0.4.4), Codex sessions in the live view (0.5.0; 0.5.1 and 0.5.2 make sure a Codex command line is never kept or shown). Settings: `"live": false` removes the live view; `"live_codex": false` leaves Codex out; `"daily": {"show": true}` starts with daily notes shown.
